@@ -74,6 +74,18 @@ if (WEB_DIR / "fonts").is_dir():
 # ---------- limits: requests per minute and request size (limits.py) ----------
 
 _buckets = limits.Buckets()
+_LOOPBACK = ("127.0.0.1", "::1", "localhost", "testclient")
+_PROXIED = ("cf-connecting-ip", "x-forwarded-for")  # set by Cloudflare's tunnel (or another proxy in front)
+
+
+def _client_ip(request: Request) -> str:
+    """Who is asking. Behind the Cloudflare tunnel every request reaches us from this computer, so the
+    visitor's own address comes from the header Cloudflare sets (only trusted from this computer)."""
+    peer = request.client.host if request.client else "?"
+    if peer in _LOOPBACK:
+        return (request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+                or peer)
+    return peer
 
 
 @app.middleware("http")
@@ -83,8 +95,7 @@ async def _limit(request: Request, call_next):
         size = request.headers.get("content-length")
         if size and size.isdigit() and int(size) > limits.MAX_BODY:
             return JSONResponse({"detail": "request too large"}, status_code=413)
-        client = request.client.host if request.client else "?"
-        wait = _buckets.take(client, kind)
+        wait = _buckets.take(_client_ip(request), kind)
         if wait:
             return JSONResponse({"detail": "too many requests, slow down"}, status_code=429,
                                 headers={"Retry-After": str(max(1, round(wait)))})
@@ -130,9 +141,11 @@ def me(request: Request, response: Response) -> str:
 
 
 def _local(request: Request) -> bool:
-    """A browser on this computer, and the server not set up as a public one."""
+    """A browser on this computer itself: not a visitor through the tunnel, and the server not set up as a
+    public one."""
     host = request.client.host if request.client else ""
-    return host in ("127.0.0.1", "::1", "localhost", "testclient") and not os.environ.get("BLINT_PUBLIC")
+    return (host in _LOOPBACK and not any(h in request.headers for h in _PROXIED)
+            and not os.environ.get("BLINT_PUBLIC"))
 
 
 _locks: dict[str, threading.Lock] = {}
@@ -1315,7 +1328,9 @@ if WEB_DIR.is_dir():
 def main() -> None:
     import uvicorn
 
-    uvicorn.run("coach.server:app", host="127.0.0.1", port=8000)
+    # behind the tunnel: trust the scheme (https) and address that cloudflared, on this computer, passes on
+    uvicorn.run("coach.server:app", host="127.0.0.1", port=int(os.environ.get("BLINT_PORT", "8000")),
+                proxy_headers=True, forwarded_allow_ips="127.0.0.1")
 
 
 if __name__ == "__main__":
