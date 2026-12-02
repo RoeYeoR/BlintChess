@@ -28,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import accounts
+from . import coaching
 from . import db as dbs
 from . import i18n
 from . import identity
@@ -731,10 +732,17 @@ def get_today(username: str, lang: str = "he", account: str = Depends(me)) -> di
     book, records = _flash_book(username, account)
     due = PuzzleBook(REVIEWS_DIR, username, account).due(L)
     drills = book.drills(records, L, n=8)  # its own mix, with a safe position or two among them
+    coach = _coach_focus(account, key, book, records, L)
+    items = today_items(due["puzzles"], drills)
+    if coach:  # the coach's pattern opens the session (as flash positions); the usual mix fills the rest
+        mine = book.drills(records, L, n=3, pattern=coach["pattern"])
+        ids = {m["id"] for m in mine}
+        rest = today_items([p for p in due["puzzles"] if p["id"] not in ids], [d for d in drills if d["id"] not in ids])
+        items = ([{**m, "kind": "drill"} for m in mine] + rest)[:_TODAY_MOST]
     built = profiles.build(records, L)
     job = {k: v for k, v in (_profile_jobs.get(key) or {}).items() if k != "tried"} or None
     return {
-        "items": today_items(due["puzzles"], drills),
+        "items": items,
         "focus": built["focus"],
         "spot": (built["blind_spots"] or [None])[0],
         "moment": gamelist.spotlight(records, L, time.time()),
@@ -742,6 +750,7 @@ def get_today(username: str, lang: str = "he", account: str = Depends(me)) -> di
         "window": built["games"],  # the blind spots are counted over this many recent games
         "build": job,
         "flash_build": _flash_jobs.get(key),
+        "coach": coach,
     }
 
 
@@ -1096,6 +1105,177 @@ def delete_me(request: Request, response: Response, account: str = Depends(me)) 
     fresh = accounts.new_account(_db())
     _set_session(request, response, accounts.new_session(_db(), fresh))
     return {"deleted": True}
+
+
+# ---------- coach mode: a coach follows students' training and sets each a pattern (coaching.py) ----------
+
+class CoachName(BaseModel):
+    name: str
+
+
+class FocusIn(BaseModel):
+    pattern: str | None = None
+    note: str | None = None
+
+
+class JoinIn(BaseModel):
+    username: str
+
+
+def _pattern_ids(book: FlashBook, records: list[dict], pattern: str) -> set[str]:
+    analyses = book.analyses()
+    return {f"{r['game_id']}-{l['ply']}" for r in records for l in r.get("lessons", [])
+            if (analyses.get(f"{r['game_id']}-{l['ply']}") or {}).get("pattern") == pattern}
+
+
+def _coach_focus(account: str, key: str, book: FlashBook, records: list[dict], L) -> dict | None:
+    """What a coach asked this student to work on, named, with how it has gone since."""
+    f = coaching.focus_for(_db(), account, key)
+    if not f:
+        return None
+    names = {p["pattern"]: p["name"] for p in atlas(book, records, L)}
+    return {**f, "name": names.get(f["pattern"], f["pattern"]),
+            "progress": coaching.focus_progress(book.answers(), _pattern_ids(book, records, f["pattern"]), f["since"])}
+
+
+def _signed_in_coach(account: str) -> str:
+    if not accounts.info(_db(), account)["signed_in"]:
+        raise HTTPException(403, "sign_in_first: a coach signs in (email or Lichess) so the class is kept")
+    return account
+
+
+def _student_view(row: dict, L, detail: bool = False) -> dict:
+    """What a coach sees of one student: their training on the shared player (never their email)."""
+    key = row["username"]
+    out = {"id": row["id"], "username": key, "since": row["created_at"], "focus": None,
+           "mine": identity.owns(_db(), row["student_id"], key), "excluded": identity.excluded(_db(), key)}
+    if out["excluded"]:  # the player asked not to be analysed: nothing about their games, for anyone
+        return out
+    try:
+        book = FlashBook(REVIEWS_DIR, key, row["student_id"])
+    except ValueError:
+        return out
+    records = profiles.ProfileStore(REVIEWS_DIR, key).records()
+    schedule = PuzzleBook(REVIEWS_DIR, key, row["student_id"]).schedule()
+    ids = {r["game_id"] for r in records}
+    puzzle_times = [v["last"] for k, v in schedule.items() if v.get("last") and k.split("-")[0] in ids]
+    answers = book.answers()
+    patterns = atlas(book, records, L)
+    built = profiles.build(records, L)
+    spot = (built["blind_spots"] or [None])[0]
+    out.update({
+        "games": len(records),
+        "activity": coaching.activity(answers, puzzle_times, ids),
+        "spot": {"name": spot["name"], "games": spot["games"]} if spot else None,
+        "top": [{"pattern": p["pattern"], "name": p["name"], "count": p["count"]} for p in patterns[:3]],
+    })
+    if row.get("focus"):
+        names = {p["pattern"]: p["name"] for p in patterns}
+        out["focus"] = {"pattern": row["focus"], "name": names.get(row["focus"], row["focus"]), "note": row["note"],
+                        "since": row["focus_at"],
+                        "progress": coaching.focus_progress(answers, _pattern_ids(book, records, row["focus"]), row["focus_at"])}
+    if detail:
+        out["patterns"] = patterns
+        out["window"] = built["games"]
+        out["blind_spots"] = [{"name": s["name"], "games": s["games"], "category": s["category"]} for s in built["blind_spots"]]
+        out["transfer"] = recurrence.transfer(book.scans(), records, answers, book.analyses())["summary"]
+    return out
+
+
+@app.get("/api/coach")
+def coach_home(lang: str = "he", account: str = Depends(me)) -> dict:
+    """The coach's page: their name, the invite link, and every student at a glance."""
+    L = i18n.get(lang)
+    db = _db()
+    return {"signed_in": accounts.info(db, account)["signed_in"], "name": coaching.name(db, account),
+            "invite": coaching.current_invite(db, account),
+            "students": [_student_view(r, L) for r in coaching.students(db, account)]}
+
+
+@app.post("/api/coach/name")
+def coach_set_name(req: CoachName, account: str = Depends(me)) -> dict:
+    try:
+        return {"name": coaching.set_name(_db(), _signed_in_coach(account), req.name)}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.post("/api/coach/invite")
+def coach_invite(account: str = Depends(me)) -> dict:
+    """A new invite link (the old one stops working). The coach names themself first: students see it."""
+    if not coaching.name(_db(), _signed_in_coach(account)):
+        raise HTTPException(400, "name_first: students see the coach's name before they join")
+    return coaching.invite(_db(), account)
+
+
+@app.delete("/api/coach/invite")
+def coach_revoke(account: str = Depends(me)) -> dict:
+    coaching.revoke_invite(_db(), account)
+    return {"invite": None}
+
+
+def _my_student(account: str, link: str) -> dict:
+    row = coaching.student(_db(), account, link)
+    if row is None:
+        raise HTTPException(404, "no such student")
+    return row
+
+
+@app.get("/api/coach/students/{link}")
+def coach_student(link: str, lang: str = "he", account: str = Depends(me)) -> dict:
+    return _student_view(_my_student(account, link), i18n.get(lang), detail=True)
+
+
+@app.post("/api/coach/students/{link}/focus")
+def coach_focus(link: str, req: FocusIn, lang: str = "he", account: str = Depends(me)) -> dict:
+    """Set (or clear, with no pattern) what this student should work on: one of their own patterns."""
+    row = _my_student(account, link)
+    if req.pattern:
+        book = FlashBook(REVIEWS_DIR, row["username"], row["student_id"])
+        records = profiles.ProfileStore(REVIEWS_DIR, row["username"]).records()
+        if req.pattern not in {p["pattern"] for p in atlas(book, records, i18n.get(lang))}:
+            raise HTTPException(400, "not one of this student's patterns")
+    coaching.set_focus(_db(), account, link, req.pattern, req.note)
+    return _student_view(_my_student(account, link), i18n.get(lang), detail=True)
+
+
+@app.delete("/api/coach/students/{link}")
+def coach_remove(link: str, account: str = Depends(me)) -> dict:
+    if not coaching.remove(_db(), account, link):
+        raise HTTPException(404, "no such student")
+    return {"removed": True}
+
+
+@app.get("/api/join/{code}")
+def join_peek(code: str) -> dict:
+    """Who is inviting, before the student decides."""
+    found = coaching.peek(_db(), code)
+    if not found:
+        raise HTTPException(404, "invite_expired")
+    return found
+
+
+@app.post("/api/join/{code}")
+def join_coach(code: str, req: JoinIn, account: str = Depends(me)) -> dict:
+    """The student shares their training on this player with the coach."""
+    if not _USERNAME_RE.match(req.username):
+        raise HTTPException(400, "invalid username")
+    if identity.excluded(_db(), req.username):
+        raise HTTPException(403, "excluded")
+    try:
+        link = coaching.join(_db(), code, account, req.username)
+    except ValueError as e:
+        raise HTTPException(404 if "valid" in str(e) else 400, str(e)) from None
+    _connect(account, req.username)
+    return {"id": link, **(coaching.peek(_db(), code) or {})}
+
+
+@app.delete("/api/me/coaches/{link}")
+def leave_coach(link: str, account: str = Depends(me)) -> dict:
+    """The student stops sharing with this coach."""
+    if not coaching.leave(_db(), account, link):
+        raise HTTPException(404, "no such coach")
+    return {"left": True}
 
 
 @app.get("/api/admin/usage")

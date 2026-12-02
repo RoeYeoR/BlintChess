@@ -83,6 +83,17 @@ CREATE TABLE IF NOT EXISTS oauth_states (
   provider TEXT NOT NULL, verifier TEXT NOT NULL, redirect_uri TEXT NOT NULL,
   created_at REAL NOT NULL, expires_at REAL NOT NULL);
 
+CREATE TABLE IF NOT EXISTS coach_invites (
+  code TEXT PRIMARY KEY, coach_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at REAL NOT NULL, expires_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS coach_invites_by_coach ON coach_invites (coach_id);
+
+CREATE TABLE IF NOT EXISTS coaching (
+  id TEXT PRIMARY KEY, coach_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  student_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, username TEXT NOT NULL,
+  focus TEXT, note TEXT, focus_at REAL, created_at REAL NOT NULL, UNIQUE (coach_id, student_id));
+CREATE INDEX IF NOT EXISTS coaching_by_student ON coaching (student_id);
+
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT, feature TEXT NOT NULL, model TEXT,
   tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0,

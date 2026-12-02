@@ -204,8 +204,9 @@ async function chooseUser(name, site = wlSite) {
   username = name;
   store.set({ username });
   updatePuzzleBadge();
+  const waiting = store.get("joinCode");
   currentGameId = null;
-  go("#/today");
+  go(waiting ? `#/join/${waiting}` : "#/today");
 }
 
 // The list could not load: chess.com not answering (502) gets its own words and a retry.
@@ -370,8 +371,11 @@ function route() {
   const gm = h.match(/^#\/game\/(\d{5,20}|[A-Za-z0-9]{8})(?:\/(\d{1,4}))?$/);
   const game = gm?.[1] || null;
   pickedPly = gm?.[2] || null;
-  let next = game ? "game" : h === "#/profile" ? "profile" : Object.keys(ROUTES).find((k) => ROUTES[k] === h) || "today";
-  if (!username) next = "game";  // the welcome is on the games page until there is a name
+  const cm = h.match(/^#\/coach(?:\/([a-f0-9]{16}))?$/), jm = h.match(/^#\/join\/([A-Za-z0-9_-]{16,40})$/);
+  coachLink = cm?.[1] || null;
+  joinCode = jm?.[1] || null;
+  let next = game ? "game" : cm ? "coach" : jm ? "join" : h === "#/profile" ? "profile" : Object.keys(ROUTES).find((k) => ROUTES[k] === h) || "today";
+  if (!username && !cm && !jm) next = "game";  // the welcome is on the games page until there is a name (a coach needs none)
   if (next === "train" && !run) return go("#/today");
   if (game !== picked) { picked = game; currentGameId = undefined; }
   showView(next);
@@ -389,6 +393,7 @@ function showView(next) {
   $("profile").hidden = view !== "profile";
   $("puzzles").hidden = view !== "puzzles";
   $("flash").hidden = view !== "flash";
+  $("coach").hidden = !["coach", "join"].includes(view);
   $("runBar").hidden = view !== "train";
   $("todayBtn").setAttribute("aria-pressed", String(view === "today" || view === "train"));
   $("gameBtn").setAttribute("aria-pressed", String(view === "game"));
@@ -401,6 +406,8 @@ function showView(next) {
   if (view === "train") { runItem(); return; }
   if (view === "profile") loadProfile();
   if (view === "puzzles") loadPuzzles();
+  if (view === "coach") loadCoach();
+  if (view === "join") loadJoin();
   if (view === "flash") loadFlash();
   else clearTimeout(fl?.timer);
 }
@@ -455,7 +462,11 @@ async function loadToday() {
   const moment = m?.game ? `<a class="card today-moment" href="#/game/${m.game.game_id}/${m.game.ply}">
       <div class="pz-board spot-board" aria-hidden="true">${noBoardButtons(boardHtml(m))}</div>
       <div><span class="eyebrow">${escapeHtml(t("today_moment"))}</span>${gameLine(m.game).replace(/<a class="src-open"[\s\S]*?<\/a>/, "")}<p class="muted">${escapeHtml(m.prompt)}</p></div></a>` : "";
-  box.innerHTML = `<div class="today">${main}${focus}${moment}</div>`;
+  const c = d.coach;
+  const coach = c ? `<section class="card focus today-coach"><span class="eyebrow">${Sg.svg("eye")}${escapeHtml(t("today_coach", { coach: c.coach }))}</span>
+      <b>${escapeHtml(c.name)}</b>${c.note ? `<p class="c-note">“${escapeHtml(c.note)}”</p>` : ""}
+      <p class="muted">${escapeHtml(c.progress.n ? t("today_coach_prog", { right: c.progress.right, n: c.progress.n }) : t("today_coach_first"))}</p></section>` : "";
+  box.innerHTML = `<div class="today">${main}${coach}${focus}${moment}</div>`;
   box.querySelector("[data-today=start]")?.addEventListener("click", () => {
     run = { items, i: 0, results: [] };
     go("#/train");
@@ -1359,8 +1370,175 @@ async function renderAccount(note = "") {
     <div class="acc-row"><a class="ghost" href="${SERVER}/api/me/export" download>${escapeHtml(t("acc_export"))}</a>
       ${me.signed_in ? `<button class="ghost" type="button" data-acc="out">${escapeHtml(t("acc_out"))}</button>` : ""}
       <button class="linkish acc-del" type="button" data-acc="delete">${escapeHtml(t("acc_delete"))}</button></div>
+    ${(me.coaches || []).length ? `<h3>${escapeHtml(t("acc_coaches"))}</h3><ul class="acc-coaches">${me.coaches.map((c) => `<li><span>${t("acc_coach_row", { coach: `<b>${escapeHtml(c.name)}</b>`, name: nameHtml(c.username) })}</span>
+      <button class="linkish acc-del" type="button" data-leave="${escapeHtml(c.id)}">${escapeHtml(t("acc_coach_leave"))}</button></li>`).join("")}</ul>` : ""}
+    <p class="acc-coach-mode"><a class="linkish" href="#/coach" data-close>${escapeHtml(t("acc_coach_mode"))} →</a></p>
     <p class="muted acc-fine">${escapeHtml(t("acc_fine"))} <a href="privacy.html" target="_blank" rel="noopener">${escapeHtml(t("acc_privacy"))}</a></p>`;
   renderPlayer();
+}
+
+$("account").addEventListener("click", async (e) => {
+  const leave = e.target.closest("[data-leave]")?.dataset.leave;
+  if (e.target.closest("[data-close]")) { $("settings").hidden = true; $("settingsBtn").setAttribute("aria-pressed", "false"); return; }
+  if (!leave || !confirm(t("acc_coach_leave_sure"))) return;
+  await fetch(`${SERVER}/api/me/coaches/${encodeURIComponent(leave)}`, { method: "DELETE" });
+  renderAccount();
+});
+
+// ---------- coach mode: a coach follows students' training and sets each one a pattern (coaching.py) ----------
+// #/coach is the coach's page (name, invite link, students); #/coach/<id> is one student; #/join/<code> is
+// what a student sees when they open the coach's link: who is asking and what would be shared.
+
+let coachLink = null;  // the student open in #/coach/<id>
+let joinCode = null;   // the invite open in #/join/<code>
+
+const coachBox = (html) => { $("coach").innerHTML = `<div class="coach">${html}</div>`; };
+const dayDots = (days) => `<span class="c-days" title="${escapeHtml(t("coach_days"))}">${days.map((on) => `<i class="${on ? "on" : ""}"></i>`).join("")}</span>`;
+const pct = (right, n) => (n ? `${Math.round((right / n) * 100)}%` : "–");
+
+function studentRow(s) {
+  if (s.excluded) return `<li class="card c-stu off">${nameHtml(s.username)}<span class="muted">${escapeHtml(t("coach_stu_excluded"))}</span></li>`;
+  const a = s.activity || { days: [], week: 0, last: null, week_right: 0, week_drills: 0 };
+  const top = s.top?.[0];
+  const focus = s.focus ? `<span class="c-chip">${Sg.svg("eye")}${escapeHtml(s.focus.name)} · ${escapeHtml(t("coach_focus_prog", { right: s.focus.progress.right, n: s.focus.progress.n }))}</span>` : "";
+  return `<li><a class="card c-stu" href="#/coach/${s.id}">
+    <div class="c-stu-head"><span class="c-name">${nameHtml(s.username)}</span>${dayDots(a.days)}</div>
+    <div class="c-stats">
+      <span><b class="num">${a.week}</b> ${escapeHtml(t("coach_week_positions"))}</span>
+      <span><b class="num">${pct(a.week_right, a.week_drills)}</b> ${escapeHtml(t("coach_seen"))}</span>
+      <span class="muted">${escapeHtml(a.last ? t("coach_last", { when: relTime(a.last) }) : t("coach_never"))}</span></div>
+    ${top ? `<p class="muted c-top">${escapeHtml(t("coach_top", { name: top.name, n: top.count }))}</p>` : `<p class="muted c-top">${escapeHtml(t("coach_no_patterns", { n: s.games || 0 }))}</p>`}
+    ${focus}</a></li>`;
+}
+
+async function loadCoach() {
+  if (view !== "coach") return;
+  if (coachLink) return loadCoachStudent(coachLink);
+  let d;
+  try { d = await (await fetch(`${SERVER}/api/coach?lang=${lang}`)).json(); } catch { return coachBox(`<p class="error">${escapeHtml(t("server_down_title"))}</p>`); }
+  if (view !== "coach" || coachLink) return;
+  const intro = `<h1>${escapeHtml(t("coach_title"))}</h1><p class="today-sub">${escapeHtml(t("coach_sub"))}</p>`;
+  if (!d.signed_in) {
+    return coachBox(`${intro}<div class="card"><p>${escapeHtml(t("coach_sign_in"))}</p>
+      <div class="acc-row"><a class="ghost lichess-btn" href="${SERVER}/auth/lichess">${escapeHtml(t("acc_lichess"))}</a>
+      <button class="ghost" type="button" data-co="settings">${escapeHtml(t("coach_sign_in_email"))}</button></div></div>`);
+  }
+  const link = d.invite ? `${location.origin}${location.pathname}#/join/${d.invite.code}` : "";
+  const invite = !d.name ? "" : d.invite
+    ? `<div class="c-link"><input id="coLink" readonly dir="ltr" value="${escapeHtml(link)}"><button class="btn" type="button" data-co="copy">${escapeHtml(t("coach_copy"))}</button></div>
+       <p class="muted">${escapeHtml(t("coach_link_until", { when: new Date(d.invite.expires_at * 1000).toLocaleDateString(lang) }))}
+       <button class="linkish" type="button" data-co="invite">${escapeHtml(t("coach_new_link"))}</button>
+       <button class="linkish" type="button" data-co="revoke">${escapeHtml(t("coach_revoke"))}</button></p>`
+    : `<button class="btn" type="button" data-co="invite">${escapeHtml(t("coach_make_link"))}</button>`;
+  const studs = d.students.length ? `<ol class="c-list">${d.students.map(studentRow).join("")}</ol>`
+    : `<p class="muted">${escapeHtml(t("coach_no_students"))}</p>`;
+  coachBox(`${intro}
+    <section class="card c-invite"><span class="eyebrow">${escapeHtml(t("coach_invite"))}</span>
+      <label for="coName">${escapeHtml(t("coach_name_label"))}</label>
+      <div class="c-link"><input id="coName" maxlength="40" value="${escapeHtml(d.name || "")}" placeholder="${escapeHtml(t("coach_name_ph"))}">
+        <button class="ghost" type="button" data-co="name">${escapeHtml(t("save"))}</button></div>
+      ${d.name ? `<p class="muted">${escapeHtml(t("coach_invite_sub"))}</p>${invite}` : `<p class="muted">${escapeHtml(t("coach_name_first"))}</p>`}</section>
+    <h2 class="c-h">${escapeHtml(t("coach_students", { n: d.students.length }))}</h2>${studs}`);
+}
+
+async function loadCoachStudent(link) {
+  let s;
+  const r = await fetch(`${SERVER}/api/coach/students/${encodeURIComponent(link)}?lang=${lang}`).catch(() => null);
+  if (!r || !r.ok) return coachBox(`<a class="back" href="#/coach">← ${escapeHtml(t("coach_back"))}</a><p class="error">${escapeHtml(t("coach_stu_gone"))}</p>`);
+  s = await r.json();
+  if (view !== "coach" || coachLink !== link) return;
+  renderCoachStudent(s);
+}
+
+function renderCoachStudent(s) {
+  const back = `<a class="back" href="#/coach">← ${escapeHtml(t("coach_back"))}</a>`;
+  if (s.excluded) return coachBox(`${back}<h1 class="c-title">${nameHtml(s.username)}</h1><p class="muted">${escapeHtml(t("coach_stu_excluded"))}</p>`);
+  const a = s.activity;
+  const pats = s.patterns || [];
+  const opts = pats.map((p) => `<option value="${escapeHtml(p.pattern)}"${s.focus?.pattern === p.pattern ? " selected" : ""}>${escapeHtml(p.name)} (${p.count})</option>`).join("");
+  const focus = pats.length ? `<section class="card focus c-focus"><span class="eyebrow">${escapeHtml(t("coach_focus_title"))}</span>
+      <p class="muted">${escapeHtml(t("coach_focus_sub"))}</p>
+      <select id="coPattern"><option value="">${escapeHtml(t("coach_focus_none"))}</option>${opts}</select>
+      <textarea id="coNote" maxlength="280" rows="2" placeholder="${escapeHtml(t("coach_note_ph"))}">${escapeHtml(s.focus?.note || "")}</textarea>
+      <div class="acc-row"><button class="btn" type="button" data-co="focus">${escapeHtml(t("coach_focus_save"))}</button>
+      ${s.focus ? `<span class="muted">${escapeHtml(t("coach_focus_since", { when: relTime(s.focus.since), right: s.focus.progress.right, n: s.focus.progress.n }))}</span>` : ""}</div></section>`
+    : `<section class="card"><p class="muted">${escapeHtml(t("coach_no_patterns", { n: s.games || 0 }))}</p></section>`;
+  const row = (p) => {
+    const rec = p.recognition;
+    const known = rec.n ? `<span class="rec"><i style="width:${Math.round((rec.right / rec.n) * 100)}%"></i></span>${escapeHtml(t("atlas_rec", { right: rec.right, n: rec.n }))}`
+      : escapeHtml(t("atlas_not_trained"));
+    return `<li class="pat${s.focus?.pattern === p.pattern ? " c-on" : ""}">${kernelThumb(p.example)}<div class="pinfo"><b>${escapeHtml(p.name)}</b>
+      <span class="muted">${escapeHtml(p.count === 1 ? t("atlas_once") : t("atlas_count", { n: p.count }))} · ${escapeHtml(t("coach_games_n", { n: p.games }))}</span>
+      <span class="known">${known}</span></div></li>`;
+  };
+  const spots = (s.blind_spots || []).map((b) => `<li>${escapeHtml(b.name)} <span class="muted">${escapeHtml(t("in_games", { n: b.games, g: s.window || s.games }))}</span></li>`).join("");
+  coachBox(`${back}<h1 class="c-title">${nameHtml(s.username)}${s.mine ? ` <span class="site-tag">${escapeHtml(t("coach_verified"))}</span>` : ""}</h1>
+    <div class="c-stats big">
+      <span><b class="num">${s.games}</b> ${escapeHtml(t("coach_games"))}</span>
+      <span><b class="num">${a.week}</b> ${escapeHtml(t("coach_week_positions"))}</span>
+      <span><b class="num">${pct(a.week_right, a.week_drills)}</b> ${escapeHtml(t("coach_seen"))}</span>
+      <span>${dayDots(a.days)}</span></div>
+    <p class="muted">${escapeHtml(a.last ? t("coach_last", { when: relTime(a.last) }) : t("coach_never"))} · ${escapeHtml(t("coach_total", { n: a.total }))}</p>
+    ${focus}
+    ${spots ? `<section class="card"><span class="eyebrow">${escapeHtml(t("coach_spots"))}</span><ul class="insights">${spots}</ul></section>` : ""}
+    ${pats.length ? `<section class="card atlas"><h2>${Sg.svg("atlas")}${escapeHtml(t("coach_patterns"))}</h2><ol class="pats">${pats.map(row).join("")}</ol></section>` : ""}
+    <button class="linkish acc-del" type="button" data-co="remove">${escapeHtml(t("coach_remove"))}</button>`);
+}
+
+$("coach").addEventListener("click", async (e) => {
+  const act = e.target.closest("[data-co]")?.dataset.co;
+  if (!act) return;
+  const post = (url, body, method = "POST") => fetch(`${SERVER}${url}`, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  if (act === "settings") { $("settings").hidden = false; $("settingsBtn").setAttribute("aria-pressed", "true"); renderAccount(); return; }
+  if (act === "copy") {
+    const el = $("coLink");
+    try { await navigator.clipboard.writeText(el.value); } catch { el.select(); document.execCommand?.("copy"); }
+    return toast(t("coach_copied"));
+  }
+  if (act === "name") {
+    const r = await post("/api/coach/name", { name: $("coName").value });
+    if (!r.ok) return toast(t("coach_name_bad"));
+    return loadCoach();
+  }
+  if (act === "invite") { await post("/api/coach/invite"); return loadCoach(); }
+  if (act === "revoke") { await post("/api/coach/invite", null, "DELETE"); return loadCoach(); }
+  if (act === "focus") {
+    const r = await post(`/api/coach/students/${coachLink}/focus?lang=${lang}`, { pattern: $("coPattern").value || null, note: $("coNote").value });
+    if (!r.ok) return toast(t("coach_focus_bad"));
+    renderCoachStudent(await r.json());
+    return toast(t("coach_focus_saved"));
+  }
+  if (act === "remove" && confirm(t("coach_remove_sure"))) {
+    await post(`/api/coach/students/${coachLink}`, null, "DELETE");
+    go("#/coach");
+  }
+});
+
+// What a student sees when they open their coach's link: who is asking, what would be shared, and the
+// player to share (the name in use; a new visitor picks one first and comes back here).
+async function loadJoin() {
+  if (view !== "join") return;
+  const r = await fetch(`${SERVER}/api/join/${encodeURIComponent(joinCode)}`).catch(() => null);
+  if (!r || !r.ok) { store.set({ joinCode: "" }); return coachBox(`<h1>${escapeHtml(t("join_gone_title"))}</h1><p class="today-sub">${escapeHtml(t("join_gone"))}</p>`); }
+  const { coach } = await r.json();
+  if (!username) {  // a new visitor: the welcome first, then back here
+    store.set({ joinCode });
+    return coachBox(`<h1>${escapeHtml(t("join_title", { coach }))}</h1><p class="today-sub">${escapeHtml(t("join_need_name"))}</p>
+      <a class="btn today-go" href="#/games">${escapeHtml(t("join_pick"))}</a>`);
+  }
+  coachBox(`<h1>${escapeHtml(t("join_title", { coach }))}</h1>
+    <section class="card"><p>${t("join_what", { name: nameHtml(username) })}</p>
+      <ul class="insights"><li>${escapeHtml(t("join_sees_1"))}</li><li>${escapeHtml(t("join_sees_2"))}</li><li>${escapeHtml(t("join_sees_3"))}</li></ul>
+      <p class="muted">${escapeHtml(t("join_not"))}</p>
+      <div class="acc-row"><button class="btn" type="button" data-join="yes">${escapeHtml(t("join_yes"))}</button>
+        <a class="ghost" href="#/today">${escapeHtml(t("join_no"))}</a></div></section>`);
+  $("coach").querySelector("[data-join=yes]").addEventListener("click", async () => {
+    const res = await fetch(`${SERVER}/api/join/${encodeURIComponent(joinCode)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username }) });
+    store.set({ joinCode: "" });
+    if (!res.ok) return toast(t("join_failed"));
+    go("#/today");
+    setTimeout(() => toast(t("join_done", { coach })), 300);
+  });
 }
 
 // ---------- is this chess.com player you? A code in the profile's Location proves it (identity.py) ----------

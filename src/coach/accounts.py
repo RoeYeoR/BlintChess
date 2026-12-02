@@ -23,6 +23,7 @@ from pathlib import Path
 from . import db as dbs
 from . import sources
 from . import identity
+from . import coaching
 
 SESSION_DAYS = 180
 LINK_MINUTES = 30
@@ -89,6 +90,7 @@ def info(db: dbs.Database, account: str) -> dict:
         "since": row["created_at"] if row else None,
         "connections": [{"platform": r["platform"], "username": r["username"]} for r in conns],
         "players": [{"username": n, "excluded": identity.excluded(db, n)} for n in identity.owned(db, account)],
+        "coaches": coaching.coaches(db, account),  # the coaches who follow this account's training
     }
 
 
@@ -143,6 +145,8 @@ def merge(db: dbs.Database, src: str, dst: str) -> None:
         c.execute("INSERT OR IGNORE INTO connections SELECT ?, platform, username, created_at FROM connections"
                   " WHERE account_id=?", (dst, src))
         c.execute("UPDATE ownership SET account_id=? WHERE account_id=?", (dst, src))
+        # the coaches it shares with follow it (unless the existing account already has that coach, or is the coach)
+        c.execute("UPDATE OR IGNORE coaching SET student_id=? WHERE student_id=? AND coach_id<>?", (dst, src, dst))
         c.execute("DELETE FROM accounts WHERE id=?", (src,))
 
 

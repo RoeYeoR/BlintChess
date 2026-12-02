@@ -94,6 +94,11 @@ flowchart LR
 - **The player decides.** A verified player can ask not to be analysed at all. Their analysis is deleted,
   and the app refuses to analyse them again, for anyone. Every account can download or delete its data.
   See `web/privacy.html`.
+- **Coach mode** (`#/coach`, `coaching.py`). A signed-in coach shares one invite link. A student who opens it
+  sees who is asking and exactly what would be shared, and joins in one tap. The coach then sees each
+  student's week (days trained, positions, how many seen), blind spots and patterns, and sets one pattern
+  to work on, with a note. Its drills open the student's next daily session. The coach never sees the
+  student's email or other players, and either side can end it at any time.
 - **Built to be shared.** The server has:
   - SQLite (WAL) in place of files;
   - a log of background jobs that survives restarts;
@@ -122,7 +127,7 @@ Optional settings in `.env`:
 | `COACH_LLM=1` | Turn on the LLM explanations. |
 | `BLINT_LLM_DAILY_TOKENS`, `BLINT_LLM_MONTHLY_TOKENS` | The LLM token budgets. |
 
-Tests: `.venv/Scripts/python -m pytest` (239 tests).
+Tests: `.venv/Scripts/python -m pytest` (245 tests).
 
 ## Deep dive
 
