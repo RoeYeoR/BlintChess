@@ -113,7 +113,7 @@ TEXT = {
         "kernel": "In the kernel", "out": "Outside", "motif": "Kind of move", "won": "What it wins", "save": "Save",
         "bad": "Not fit for a drill", "reset": "Back to the suggestion", "punish": "Punishing move", "done": "Labelled",
         "stats": "{n} labelled · kernel exact {exact} · mean overlap {jac} · pattern {pat} (kind {motif}, wins {won}) · fit for a drill {usable}",
-        "none": "No analysed mistakes yet. Open the flash tab in the extension so the analysis runs.",
+        "none": "No analysed mistakes yet. Open the app's Progress page so the analysis runs.",
     },
 }
 

@@ -316,8 +316,8 @@ _finished: dict[str, int] = {}  # game id -> end time (unix seconds)
 def game_status(game_id: str, username: str, lang: str = "he") -> dict:
     """Whether the game is over, i.e. already in the player's public archive.
 
-    The extension only offers the coach once this says finished, so nothing
-    coach-related appears on the page during a live game.
+    Only a finished game is ever analysed, so nothing coach-related can
+    help during a live game.
     """
     if not _GAME_ID_RE.match(game_id) or not _USERNAME_RE.match(username):
         raise HTTPException(400, "invalid game id or username")

@@ -1,4 +1,4 @@
-// The extension's own words (buttons, labels, the coach's greetings) per
+// The app's own words (buttons, labels, the coach's greetings) per
 // language. The review itself arrives already written in the chosen language
 // from the server (src/coach/i18n.py). Adding a language: add it here and there.
 

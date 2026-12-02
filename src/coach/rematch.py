@@ -1,8 +1,8 @@
 """Play the decisive moment again, against Stockfish at the player's level.
 
-Stateless: the extension sends the starting position and every move so far;
+Stateless: the app sends the starting position and every move so far;
 the server checks they are legal, lets a strength-limited Stockfish reply,
-and judges the player's last move with a full-strength one. The extension
+and judges the player's last move with a full-strength one. The app
 never needs a chess library: it gets the legal moves for the next turn.
 """
 

@@ -156,11 +156,6 @@ coach --user <chesscom_username> --game-id 184387370778    # a specific game
 coach --user <chesscom_username> --pgn game.pgn --json     # a local PGN, JSON output
 ```
 
-### The earlier prototype
-
-BlintChess began as a Chrome add-on that opened a post-game review after a game had ended. It is frozen and
-kept in `extension/` for reference only. The product is the web app in `web/`.
-
 ## Credits
 
 The "same pattern, new position" stage of the drills uses puzzles from the
