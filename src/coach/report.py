@@ -75,6 +75,15 @@ position:relative;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gri
 .rboard .arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .legend{display:flex;gap:16px;font-size:12.5px;color:var(--muted);margin-top:8px}
 .legend i{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-inline-end:6px}
+.rboard.try{touch-action:none;user-select:none;-webkit-user-select:none}.rboard.try .sq{cursor:pointer}.rboard.try .sq img{pointer-events:none}
+.rboard.moved .arrows{display:none}.board:has(.rboard.moved) .legend{visibility:hidden}.rboard .sq.sel{box-shadow:inset 0 0 0 3px var(--accent)}.rboard .sq.last{box-shadow:inset 0 0 0 999px rgba(255,172,66,.28)}
+.rboard .sq.tgt::after{content:"";position:absolute;inset:37%;border-radius:50%;background:rgba(255,172,66,.6);pointer-events:none;z-index:2}
+.rboard .sq.tgt.capt::after{inset:5%;background:none;border:3px solid rgba(255,172,66,.7)}
+.drag-ghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;object-fit:contain;filter:drop-shadow(0 6px 10px rgba(0,0,0,.45))}
+.tryline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13.5px;color:var(--text-2);margin-top:10px;min-height:32px}
+.tryline .hint{color:var(--muted);font-size:12.5px}.tryline .v{font-weight:650;color:var(--ink)}.tryline .v.good{color:var(--good)}
+.tryline .ln{font-weight:600;color:var(--ink)}.tryline button{font:600 12.5px/1 var(--f-body);color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:7px 10px;cursor:pointer}
+.tryline button:hover{border-color:var(--accent)}
 h2{font:700 22px/1.3 var(--f-head);margin:0 0 4px;color:var(--ink)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
 .chip{font-size:12px;font-weight:650;padding:5px 10px;border-radius:8px;background:linear-gradient(180deg,#293952,#1D2A40);border:1px solid #40516B;color:var(--text-2);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 2px 4px rgba(0,0,0,.18)}
@@ -289,7 +298,7 @@ def _also_html(also: dict | None, L: i18n.Lang, most: int = 4) -> str:
     return f'<div class="also"><b>{L.n("r.also", len(games))}</b> {" · ".join(links)}</div>'
 
 
-def board_html(board: chess.Board, orientation: chess.Color, arrows: list[tuple[int, int, str]]) -> str:
+def board_html(board: chess.Board, orientation: chess.Color, arrows: list[tuple[int, int, str]], tryable: dict | None = None) -> str:
     """The position on the app's own board: its square colours and its metal pieces (served at /pieces),
     the coordinates in the corner squares, and the moves as arrows drawn over it."""
     white = orientation == chess.WHITE
@@ -304,7 +313,7 @@ def board_html(board: chess.Board, orientation: chess.Color, arrows: list[tuple[
             img = (f'<img src="/pieces/{"w" if piece.color else "b"}{piece.symbol().upper()}.png" alt="">'
                    if piece else "")
             label = (f'<span class="rk">{r + 1}</span>' if col == 0 else "") +                     (f'<span class="fl">{chess.FILE_NAMES[f]}</span>' if row == 7 else "")
-            cells.append(f'<div class="sq {"l" if light else "d"}">{img}{label}</div>')
+            cells.append(f'<div class="sq {"l" if light else "d"}" data-sq="{chess.SQUARE_NAMES[sq]}">{img}{label}</div>')
 
     def at(sq: int) -> tuple[float, float]:
         f, r = chess.square_file(sq), chess.square_rank(sq)
@@ -320,7 +329,8 @@ def board_html(board: chess.Board, orientation: chess.Color, arrows: list[tuple[
         lines.append(f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2s:.2f}" y2="{y2s:.2f}" stroke="{color}" stroke-width=".17" '
                      f'stroke-linecap="round" marker-end="url(#ah{k})"/>')
     svg = f'<svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"><defs>{"".join(defs)}</defs>{"".join(lines)}</svg>'
-    return f'<div class="rboard">{"".join(cells)}{svg}</div>'
+    attrs = "".join(f' data-{k}="{html.escape(str(v))}"' for k, v in (tryable or {}).items() if v)
+    return f'<div class="rboard{" try" if tryable else ""}"{attrs}>{"".join(cells)}{svg}</div>'
 
 
 def _stats_html(review: dict, L: i18n.Lang) -> str:
@@ -349,10 +359,11 @@ def moment_html(m: dict, e: dict | None, orientation: chess.Color, L: i18n.Lang 
     board = chess.Board(m["fen_before"])
     played = board.parse_san(m["played"])
     arrows = [(played.from_square, played.to_square, PLAYED)]
-    if m["best"]:
-        best = board.parse_san(m["best"])
+    best = board.parse_san(m["best"]) if m["best"] else None
+    if best:
         arrows.append((best.from_square, best.to_square, BEST))
-    svg = board_html(board, orientation, arrows)
+    tryable = {"fen": m["fen_before"], "played": played.uci()[:4], "best": best.uci()[:4] if best else ""}
+    svg = board_html(board, orientation, arrows, tryable)
 
     tag = lambda t: L.strings.get(f"r.tag.{t}", t)  # noqa: E731
     sev, phase = L.t("r.severity." + m["severity"]), L.t("r.phase." + m["phase"])
@@ -387,7 +398,10 @@ def moment_html(m: dict, e: dict | None, orientation: chess.Color, L: i18n.Lang 
     return (
         f'<section class="card moment" id="m{m["ply"]}" data-i="{i}"><div class="board">'
         f'{svg}<div class="legend"><span><i style="background:{PLAYED[:7]}"></i>{L.t("r.played")}</span>'
-        f'<span><i style="background:{BEST[:7]}"></i>{L.t("r.best_move")}</span></div></div>'
+        f'<span><i style="background:{BEST[:7]}"></i>{L.t("r.best_move")}</span></div>'
+        f'<div class="tryline" data-best="{html.escape(L.t("r.try_best"))}" data-played="{html.escape(L.t("r.try_played"))}"'
+        f' data-other="{html.escape(L.t("r.try_other", move=m["best"] or ""))}" data-undo="{html.escape(L.t("r.try_undo"))}"'
+        f' data-back="{html.escape(L.t("r.try_back"))}"><span class="hint">{L.t("r.try_hint")}</span></div></div>'
         f'<div class="body">{kicker}'
         + (f'<div class="chips">{"".join(chips)}</div>' if chips else "")
         + (body if 'class="headline"' in body else f'<p class="headline">{_san(m["move_label"] + m["played"])}</p>{body}')
@@ -455,7 +469,7 @@ def render(review: dict, L: i18n.Lang = i18n.DEFAULT, also: dict[int, dict] | No
         f'<h1>{L.t("r.h1", result=html.escape(review["result"]), **players)}</h1>'
         f'<p class="meta">{L.t("r.you_played", color=you)} · {html.escape(review.get("time_class") or "")} '
         f'{html.escape(review.get("time_control") or "")} · {link}</p>{_stats_html(review, L)}</header>'
-        f'{eval_chart(review["win_probs"], review["moments"], L)}{stepper}{moments}</div>{_STEPS_JS}</body></html>'
+        f'{eval_chart(review["win_probs"], review["moments"], L)}{stepper}{moments}</div>{_STEPS_JS}{_TRY_JS}</body></html>'
     )
 
 
@@ -495,6 +509,139 @@ _STEPS_JS = """<script>(() => {
   });
   const at = ms.findIndex((m) => "#" + m.id === location.hash);
   show(at >= 0 ? at : 0, at >= 0);
+})();</script>"""
+
+
+# Every moment's board takes moves: drag a piece (or tap it, then a square) to try your own move. The rules
+# come from the server (/api/position), the verdict compares the first try with the engine's move and the
+# game's; then both sides can be played on, undone, or set back to the game's position.
+_TRY_JS = r"""<script>(() => {
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function pieces(fen) {
+    const out = {}, rows = fen.split(" ")[0].split("/");
+    rows.forEach((row, i) => { let f = 0; for (const ch of row) { if (/\d/.test(ch)) f += +ch; else { out["abcdefgh"[f] + (8 - i)] = ch; f += 1; } } });
+    return out;
+  }
+  function setup(board) {
+    const line = board.parentElement.querySelector(".tryline");
+    if (!line) return;
+    const hint = line.innerHTML;
+    const st = { start: board.dataset.fen, fen: board.dataset.fen, legal: null, startLegal: null, stack: [], sans: [], first: null, sel: null, busy: false };
+    const sq = (name) => board.querySelector(`[data-sq="${name}"]`);
+    const own = (name) => { const ch = pieces(st.fen)[name]; return !!ch && (ch === ch.toUpperCase()) === (st.fen.split(" ")[1] === "w"); };
+    async function load() {
+      if (st.legal) return st.legal;
+      const fen = st.fen;
+      try {
+        const legal = (await (await fetch("/api/position?fen=" + encodeURIComponent(fen))).json()).legal || {};
+        if (st.fen === fen) st.legal = legal;
+        if (fen === st.start) st.startLegal = legal;
+        return legal;
+      } catch { return null; }
+    }
+    function mark(list) {
+      board.querySelectorAll(".tgt").forEach((el) => el.classList.remove("tgt", "capt"));
+      const p = pieces(st.fen);
+      (list || []).forEach((n) => { const el = sq(n); if (el) { el.classList.add("tgt"); if (p[n]) el.classList.add("capt"); } });
+    }
+    function select(name) {
+      board.querySelectorAll(".sel").forEach((el) => el.classList.remove("sel"));
+      st.sel = name;
+      if (name) { sq(name).classList.add("sel"); load().then((l) => { if (st.sel === name) mark(l && l[name]); }); } else mark([]);
+    }
+    function paint(last) {
+      const p = pieces(st.fen);
+      board.querySelectorAll("[data-sq]").forEach((el) => {
+        const ch = p[el.dataset.sq], img = el.querySelector("img");
+        el.classList.toggle("last", !!last && last.includes(el.dataset.sq));
+        if (!ch) { if (img) img.remove(); return; }
+        const src = "/pieces/" + (ch === ch.toUpperCase() ? "w" : "b") + ch.toUpperCase() + ".png";
+        if (img) { if (img.getAttribute("src") !== src) img.setAttribute("src", src); }
+        else { const n = document.createElement("img"); n.src = src; n.alt = ""; el.prepend(n); }
+      });
+      board.classList.toggle("moved", st.stack.length > 0);
+      const d = line.dataset;
+      if (!st.stack.length) { line.innerHTML = hint; return; }
+      const verdict = st.first === board.dataset.best ? `<span class="v good">${esc(d.best)}</span>`
+        : `<span class="v">${esc(st.first === board.dataset.played ? d.played : d.other)}</span>`;
+      line.innerHTML = `${verdict}<span class="ln">${esc(st.sans.join(" "))}</span>`
+        + `<button type="button" data-try="undo">${esc(d.undo)}</button><button type="button" data-try="back">${esc(d.back)}</button>`;
+    }
+    async function move(from, to) {
+      if (st.busy) return;
+      st.busy = true;
+      select(null);
+      try {
+        const r = await fetch("/api/position?fen=" + encodeURIComponent(st.fen) + "&move=" + from + to);
+        if (!r.ok) return;
+        const j = await r.json();
+        st.stack.push({ fen: st.fen, legal: st.legal });
+        if (st.stack.length === 1) st.first = from + to;
+        st.fen = j.fen; st.legal = j.legal; st.sans.push(j.san);
+        paint([from, to]);
+      } catch { /* the board stays as it was */ } finally { st.busy = false; }
+    }
+    line.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-try]");
+      if (!b) return;
+      if (b.dataset.try === "undo" && st.stack.length) { const prev = st.stack.pop(); st.fen = prev.fen; st.legal = prev.legal; st.sans.pop(); }
+      if (b.dataset.try === "back") { st.fen = st.start; st.legal = st.startLegal; st.stack = []; st.sans = []; }
+      if (!st.stack.length) st.first = null;
+      select(null);
+      paint(null);
+    });
+    board.addEventListener("pointerenter", () => { load(); });
+    let d = null, quiet = 0;
+    board.addEventListener("pointerdown", (e) => {
+      const cell = e.target.closest("[data-sq]");
+      if (!cell || e.button > 0) return;
+      load();
+      const img = cell.querySelector("img");
+      if (!img || !own(cell.dataset.sq)) return;
+      d = { from: cell.dataset.sq, img, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+    });
+    board.addEventListener("pointermove", (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      if (!d.moved) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+        d.moved = true;
+        const r = d.img.getBoundingClientRect();
+        d.w = r.width; d.h = r.height;
+        d.ghost = d.img.cloneNode();
+        d.ghost.className = "drag-ghost";
+        d.ghost.style.width = r.width * 1.12 + "px"; d.ghost.style.height = r.height * 1.12 + "px";
+        document.body.append(d.ghost);
+        d.img.style.opacity = ".25";
+        try { board.setPointerCapture(d.id); } catch { /* fine without */ }
+        select(null);
+        const from = d.from;
+        load().then((l) => { if (d && d.from === from) mark(l && l[from]); });
+      }
+      d.ghost.style.transform = `translate(${e.clientX - d.w * 0.56}px, ${e.clientY - d.h * 0.62}px)`;
+    });
+    const end = (e, cancel) => {
+      if (!d || e.pointerId !== d.id) return;
+      const g = d; d = null;
+      if (!g.moved) return;
+      g.ghost.remove(); g.img.style.opacity = ""; mark([]);
+      quiet = performance.now() + 250;
+      if (cancel) return;
+      const to = document.elementFromPoint(e.clientX, e.clientY);
+      const cell = to && to.closest("[data-sq]");
+      if (cell && board.contains(cell) && cell.dataset.sq !== g.from) move(g.from, cell.dataset.sq);
+    };
+    board.addEventListener("pointerup", (e) => end(e, false));
+    board.addEventListener("pointercancel", (e) => end(e, true));
+    board.addEventListener("click", (e) => {
+      if (performance.now() < quiet) return;
+      const cell = e.target.closest("[data-sq]");
+      if (!cell) return;
+      const name = cell.dataset.sq;
+      if (own(name)) return select(st.sel === name ? null : name);
+      if (st.sel) move(st.sel, name);
+    });
+  }
+  document.querySelectorAll(".rboard.try").forEach(setup);
 })();</script>"""
 
 

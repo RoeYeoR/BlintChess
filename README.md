@@ -24,7 +24,7 @@ so nothing to pay per game and nothing to hallucinate. English and Hebrew.
 | **Today.** One button: about ten positions from your own games, mixing due puzzles with recognition drills. Your current focus, and the latest moment from your games. | ![Today on a phone](docs/screenshots/phone.png) |
 | **A drill.** The position from your game where a mistake cost you. Spot the piece in danger, play the opponent's punishing move, find the defence, then the same pattern in a fresh position you have never seen. No time limit unless you turn one on, and you can play the rival's side (the board turns round). | ![A drill](docs/screenshots/drill.png) |
 | **Games.** Your recent games, analysed in the background newest first, with how many mistakes each one had. | ![Games](docs/screenshots/games.png) |
-| **A review.** One mistake at a time: what you played against the best move and what it cost, the lesson, and how often the same habit cost you in other games. | ![Review](docs/screenshots/review.png) |
+| **A review.** One mistake at a time: what you played against the best move and what it cost, the lesson, and how often the same habit cost you in other games. Drag a piece on the board to try your own move. | ![Review](docs/screenshots/review.png) |
 | **Progress.** Your patterns, each with its shape on a small board, how often it came up, how well you recognise it now, and whether you still fall for it in real games when the chance comes. | ![Progress](docs/screenshots/progress.png) |
 
 <sub>Player names in the screenshots are blurred.</sub>
@@ -122,7 +122,7 @@ Optional settings in `.env`:
 | `COACH_LLM=1` | Turn on the LLM explanations. |
 | `BLINT_LLM_DAILY_TOKENS`, `BLINT_LLM_MONTHLY_TOKENS` | The LLM token budgets. |
 
-Tests: `.venv/Scripts/python -m pytest` (226 tests).
+Tests: `.venv/Scripts/python -m pytest` (234 tests).
 
 ## Deep dive
 

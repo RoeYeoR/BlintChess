@@ -387,6 +387,43 @@ def review_status(game_id: str, lang: str = "he") -> dict:
     return _job_view(key)
 
 
+def _legal(board: chess.Board) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for mv in board.legal_moves:
+        out.setdefault(chess.square_name(mv.from_square), [])
+        to = chess.square_name(mv.to_square)
+        if to not in out[chess.square_name(mv.from_square)]:
+            out[chess.square_name(mv.from_square)].append(to)
+    return out
+
+
+@app.get("/api/position")
+def get_position(fen: str, move: str | None = None) -> dict:
+    """Trying moves on a review's board: the legal moves of a position and, given a move (from+to, a pawn
+    reaching the last rank becomes a queen unless the move names another piece), the position after it.
+    No engine here: only the rules."""
+    try:
+        board = chess.Board(fen)
+    except ValueError:
+        raise HTTPException(400, "invalid position")
+    if not board.is_valid():
+        raise HTTPException(400, "invalid position")
+    san = None
+    if move:
+        try:
+            mv = chess.Move.from_uci(move)
+        except ValueError:
+            raise HTTPException(400, "invalid move")
+        piece = board.piece_at(mv.from_square)
+        if piece and piece.piece_type == chess.PAWN and chess.square_rank(mv.to_square) in (0, 7) and not mv.promotion:
+            mv.promotion = chess.QUEEN
+        if mv not in board.legal_moves:
+            raise HTTPException(400, "illegal move")
+        san = board.san(mv)
+        board.push(mv)
+    return {"fen": board.fen(), "san": san, "legal": _legal(board), "over": board.is_game_over()}
+
+
 @app.api_route("/reviews/{game_id}", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def get_review(game_id: str, lang: str = "he") -> str:
     if not _GAME_ID_RE.match(game_id):
