@@ -13,7 +13,7 @@ here on purpose.
 
 **App name:** BlintChess
 
-**Website / repository:** https://github.com/RoeYeoR/ChessCoach_AI (public hosting to follow)
+**Website / repository:** https://github.com/RoeYeoR/RoeYeoR-BlintChess (public hosting to follow)
 
 **Contact:** [your name], [your email]
 
