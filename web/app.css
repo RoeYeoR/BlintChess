@@ -822,3 +822,10 @@ h2 { font-weight: 800; font-size: clamp(21px, 2.2vw, 26px); letter-spacing: -.3p
 
 /* the game line's parts keep their own width and wrap to a new line instead of running into each other */
 .src > span.sp { flex: 0 0 auto; }
+
+/* signing in with Lichess */
+.lichess-btn { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; font-weight: 700; }
+.lichess-btn .li-mark { width: 20px; height: 20px; }
+.acc-or { margin: 2px 0 0; font-size: 13px; }
+.acc-also { font-size: 13px; }
+.acc-also b, .acc-who b { color: var(--ink); }

@@ -1314,14 +1314,20 @@ $("settingsBtn").addEventListener("click", () => {
   if (!$("settings").hidden) renderAccount();
 });
 
-// ---------- the account: progress saved from the first answer; an email to keep it on every device ----------
+// ---------- the account: progress saved from the first answer; Lichess or an email to keep it on every device ----------
 async function renderAccount(note = "") {
   const box = $("account");
   let me;
   try { me = await (await fetch(`${SERVER}/api/me`)).json(); } catch { box.innerHTML = ""; return; }
+  const lichessBtn = (key) => `<a class="ghost lichess-btn" href="${SERVER}/auth/lichess">${escapeHtml(t(key))}</a>`;
+  const name = (n) => `<b dir="ltr">${escapeHtml(n)}</b>`;
   const who = me.signed_in
-    ? `<p class="acc-who">${escapeHtml(t("acc_signed_in", { email: me.email }))}</p>`
+    ? `<p class="acc-who">${me.email ? escapeHtml(t("acc_signed_in", { email: me.email })) : t("acc_signed_in_lichess", { name: name(me.lichess) })}</p>
+       ${me.email && me.lichess ? `<p class="acc-who acc-also">${t("acc_lichess_linked", { name: name(me.lichess) })}</p>` : ""}
+       ${me.lichess ? "" : `<div class="acc-row">${lichessBtn("acc_lichess_connect")}</div>`}`
     : `<p class="acc-who">${escapeHtml(t("acc_anon"))}</p>
+       <div class="acc-row">${lichessBtn("acc_lichess")}</div>
+       <p class="acc-or muted">${escapeHtml(t("acc_or_email"))}</p>
        <div class="acc-mail"><input id="accEmail" type="email" autocomplete="email" dir="ltr" placeholder="${escapeHtml(t("acc_email_ph"))}">
        <button class="btn" type="button" data-acc="send">${escapeHtml(t("acc_send"))}</button></div>`;
   box.innerHTML = `<section id="accPlayer" class="acc-player"></section>
@@ -1459,9 +1465,11 @@ $("account").addEventListener("click", async (e) => {
 
 // After a sign-in or claim link: say what happened, then a clean address.
 (() => {
-  const m = location.hash.match(/[?&](signin|claimed)=(\w+)/);
+  const m = location.hash.match(/[?&](signin|claimed|lichess)=(\w+)/);
   if (!m) return;
-  const key = { "signin:ok": "acc_welcome", "signin:expired": "acc_link_old", "claimed:1": "acc_claimed", "claimed:0": "acc_link_old" }[`${m[1]}:${m[2]}`];
+  const key = { "signin:ok": "acc_welcome", "signin:expired": "acc_link_old", "claimed:1": "acc_claimed", "claimed:0": "acc_link_old",
+    "lichess:ok": "acc_lichess_ok", "lichess:denied": "acc_lichess_denied", "lichess:expired": "acc_lichess_expired",
+    "lichess:offline": "acc_lichess_offline" }[`${m[1]}:${m[2]}`];
   history.replaceState(null, "", "#/today");
   if (key) setTimeout(() => toast(t(key)), 300);
 })();

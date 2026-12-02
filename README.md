@@ -83,7 +83,9 @@ flowchart LR
 ## Accounts, privacy and running it for others
 
 - **No sign-up wall.** The first visit gets an anonymous account, and training is saved from the first
-  answer. An emailed one-time link, with no password, keeps it on every device (`accounts.py`).
+  answer. Signing in keeps it on every device, with no password: either with Lichess (OAuth with PKCE,
+  identity only; the token is revoked right after, `lichess.py`) or with an emailed one-time link
+  (`accounts.py`).
 - **A username is a data source, not a login.** Anyone may look at the analysis of anyone's public games: an
   opponent's, or a student's. To call a chess.com player your own, you prove it with a one-time code put in
   the Location field of that profile and read back through the public API (`identity.py`). The code is bound

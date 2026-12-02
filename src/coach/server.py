@@ -32,6 +32,7 @@ from . import db as dbs
 from . import i18n
 from . import identity
 from . import jobs as joblog
+from . import lichess
 from . import limits
 from . import mailer
 from . import usage
@@ -956,6 +957,45 @@ def verify_sign_in(token: str, request: Request) -> Response:
     except ValueError:
         return RedirectResponse("/#/today?signin=expired", status_code=303)
     out = RedirectResponse("/#/today?signin=ok", status_code=303)
+    if account != current:
+        accounts.end_session(_db(), request.cookies.get(SESSION_COOKIE))
+        _set_session(request, out, accounts.new_session(_db(), account))
+    return out
+
+
+# ---------- signing in with Lichess (lichess.py) ----------
+
+def _lichess_client() -> httpx.Client:
+    return httpx.Client(timeout=15, headers={"User-Agent": "BlintChess/0.1"})
+
+
+@app.get("/auth/lichess")
+def lichess_sign_in(request: Request) -> Response:
+    """Off to Lichess, which asks the player to let BlintChess know who they are (nothing more)."""
+    current = accounts.session_account(_db(), request.cookies.get(SESSION_COOKIE))
+    fresh = None
+    if current is None:
+        current = accounts.new_account(_db())
+        fresh = accounts.new_session(_db(), current)
+    out = RedirectResponse(lichess.start(_db(), current, str(request.url_for("lichess_callback"))), status_code=303)
+    if fresh:
+        _set_session(request, out, fresh)
+    return out
+
+
+@app.get("/auth/lichess/callback", name="lichess_callback")
+def lichess_callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None) -> Response:
+    if error or not code or not state:
+        return RedirectResponse("/#/today?lichess=denied", status_code=303)
+    current = accounts.session_account(_db(), request.cookies.get(SESSION_COOKIE))
+    try:
+        with _lichess_client() as http:
+            account, _ = lichess.finish(_db(), http, state, code, current)
+    except lichess.SignInError:
+        return RedirectResponse("/#/today?lichess=expired", status_code=303)
+    except httpx.HTTPError:
+        return RedirectResponse("/#/today?lichess=offline", status_code=303)
+    out = RedirectResponse("/#/today?lichess=ok", status_code=303)
     if account != current:
         accounts.end_session(_db(), request.cookies.get(SESSION_COOKIE))
         _set_session(request, out, accounts.new_session(_db(), account))

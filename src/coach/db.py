@@ -78,6 +78,11 @@ CREATE TABLE IF NOT EXISTS excluded (
   PRIMARY KEY (platform, player_id));
 CREATE INDEX IF NOT EXISTS excluded_by_name ON excluded (platform, username);
 
+CREATE TABLE IF NOT EXISTS oauth_states (
+  state_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL, verifier TEXT NOT NULL, redirect_uri TEXT NOT NULL,
+  created_at REAL NOT NULL, expires_at REAL NOT NULL);
+
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT, feature TEXT NOT NULL, model TEXT,
   tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0,

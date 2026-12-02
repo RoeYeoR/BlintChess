@@ -79,8 +79,10 @@ def end_session(db: dbs.Database, token: str | None) -> None:
 def info(db: dbs.Database, account: str) -> dict:
     row = db.one("SELECT email, plan, created_at FROM accounts WHERE id=?", (account,))
     conns = db.all("SELECT platform, username FROM connections WHERE account_id=? ORDER BY created_at", (account,))
+    lichess = identity.owned(db, account, "lichess")
     return {
-        "signed_in": bool(row and row["email"]),
+        "signed_in": bool(row and row["email"]) or bool(lichess),
+        "lichess": lichess[0] if lichess else None,
         "email": row["email"] if row else None,
         "plan": row["plan"] if row else "free",
         "since": row["created_at"] if row else None,
@@ -128,12 +130,19 @@ def finish_login(db: dbs.Database, token: str, current: str | None, now: float |
         return account
     target = owner["id"]
     if current and current != target and not info(db, current)["signed_in"]:
-        db.move_owner(dbs.account_owner(current), dbs.account_owner(target))
-        with db.tx() as c:
-            c.execute("INSERT OR IGNORE INTO connections SELECT ?, platform, username, created_at FROM connections"
-                      " WHERE account_id=?", (target, current))
-            c.execute("DELETE FROM accounts WHERE id=?", (current,))
+        merge(db, current, target)
     return target
+
+
+def merge(db: dbs.Database, src: str, dst: str) -> None:
+    """An anonymous account signs in to an existing one: what it trained, the chess accounts it connected and
+    the players it proved its own move to the existing account (whose own documents win), and it is deleted."""
+    db.move_owner(dbs.account_owner(src), dbs.account_owner(dst))
+    with db.tx() as c:
+        c.execute("INSERT OR IGNORE INTO connections SELECT ?, platform, username, created_at FROM connections"
+                  " WHERE account_id=?", (dst, src))
+        c.execute("UPDATE ownership SET account_id=? WHERE account_id=?", (dst, src))
+        c.execute("DELETE FROM accounts WHERE id=?", (src,))
 
 
 # ---------- progress kept before accounts ----------

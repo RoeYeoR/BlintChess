@@ -121,11 +121,11 @@ def owns(db: dbs.Database, account: str, username: str) -> bool:
     return bool(pid and db.one("SELECT 1 FROM ownership WHERE platform=? AND player_id=? AND account_id=?", (PLATFORM, pid, account)))
 
 
-def owned(db: dbs.Database, account: str) -> list[str]:
-    """The usernames this account has proven are its own."""
+def owned(db: dbs.Database, account: str, platform: str = PLATFORM) -> list[str]:
+    """The usernames this account has proven are its own (on chess.com, unless another platform is named)."""
     return [r["username"] for r in db.all(
         "SELECT p.username FROM ownership o JOIN players p ON p.platform=o.platform AND p.player_id=o.player_id"
-        " WHERE o.account_id=? ORDER BY o.verified_at", (account,))]
+        " WHERE o.account_id=? AND o.platform=? ORDER BY o.verified_at", (account, platform))]
 
 
 def release(db: dbs.Database, account: str, username: str) -> None:
