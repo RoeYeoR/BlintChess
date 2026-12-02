@@ -86,8 +86,8 @@ def test_a_bad_email_is_refused(root):
 
 def test_a_public_server_never_hands_out_the_link(root, monkeypatch):
     monkeypatch.setenv("BLINT_PUBLIC", "1")
-    r = TestClient(server.app).post("/api/auth/email", json={"email": "a@b.co"}).json()
-    assert r == {"sent": False}
+    r = TestClient(server.app).post("/api/auth/email", json={"email": "a@b.co"})
+    assert r.status_code == 503 and "dev_link" not in r.text  # no mail server: not offered, no link made
 
 
 def test_progress_kept_before_accounts_is_claimed_once_and_only_by_the_link(root):

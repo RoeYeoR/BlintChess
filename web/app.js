@@ -1362,9 +1362,9 @@ async function renderAccount(note = "") {
        ${me.lichess ? "" : `<div class="acc-row">${lichessBtn("acc_lichess_connect")}</div>`}`
     : `<p class="acc-who">${escapeHtml(t("acc_anon"))}</p>
        <div class="acc-row">${lichessBtn("acc_lichess")}</div>
-       <p class="acc-or muted">${escapeHtml(t("acc_or_email"))}</p>
+       ${me.email_ok ? `<p class="acc-or muted">${escapeHtml(t("acc_or_email"))}</p>
        <div class="acc-mail"><input id="accEmail" type="email" autocomplete="email" dir="ltr" placeholder="${escapeHtml(t("acc_email_ph"))}">
-       <button class="btn" type="button" data-acc="send">${escapeHtml(t("acc_send"))}</button></div>`;
+       <button class="btn" type="button" data-acc="send">${escapeHtml(t("acc_send"))}</button></div>` : ""}`;
   box.innerHTML = `<section id="accPlayer" class="acc-player"></section>
     <h3>${escapeHtml(t("acc_title"))}</h3>${who}${note}
     <div class="acc-row"><a class="ghost" href="${SERVER}/api/me/export" download>${escapeHtml(t("acc_export"))}</a>
@@ -1419,9 +1419,9 @@ async function loadCoach() {
   if (view !== "coach" || coachLink) return;
   const intro = `<h1>${escapeHtml(t("coach_title"))}</h1><p class="today-sub">${escapeHtml(t("coach_sub"))}</p>`;
   if (!d.signed_in) {
-    return coachBox(`${intro}<div class="card"><p>${escapeHtml(t("coach_sign_in"))}</p>
+    return coachBox(`${intro}<div class="card"><p>${escapeHtml(t(d.email_ok ? "coach_sign_in" : "coach_sign_in_li"))}</p>
       <div class="acc-row"><a class="ghost lichess-btn" href="${SERVER}/auth/lichess">${escapeHtml(t("acc_lichess"))}</a>
-      <button class="ghost" type="button" data-co="settings">${escapeHtml(t("coach_sign_in_email"))}</button></div></div>`);
+      ${d.email_ok ? `<button class="ghost" type="button" data-co="settings">${escapeHtml(t("coach_sign_in_email"))}</button>` : ""}</div></div>`);
   }
   const link = d.invite ? `${location.origin}${location.pathname}#/join/${d.invite.code}` : "";
   const invite = !d.name ? "" : d.invite

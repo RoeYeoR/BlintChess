@@ -11,7 +11,7 @@ VISITOR = {"CF-Connecting-IP": "203.0.113.7"}
 def test_a_visitor_through_the_tunnel_is_not_this_computer():
     c = TestClient(server.app)
     assert "dev_link" in c.post("/api/auth/email", json={"email": "a@b.co"}).json()  # this computer: the link
-    assert "dev_link" not in c.post("/api/auth/email", json={"email": "a@b.co"}, headers=VISITOR).json()
+    assert c.post("/api/auth/email", json={"email": "a@b.co"}, headers=VISITOR).status_code == 503
     assert c.get("/api/admin/usage").status_code == 200
     assert c.get("/api/admin/usage", headers=VISITOR).status_code == 403
 
@@ -22,3 +22,19 @@ def test_each_visitor_has_their_own_rate_limit():
     codes = [hit("203.0.113.7") for _ in range(40)]
     assert 429 in codes  # one visitor is slowed down
     assert hit("198.51.100.9") != 429  # another is not
+
+
+def test_a_visitor_by_http_goes_to_https():
+    c = TestClient(server.app, base_url="http://blintchess.com")
+    r = c.get("/privacy.html", headers={**VISITOR, "CF-Visitor": '{"scheme":"http"}'}, follow_redirects=False)
+    assert r.status_code == 308 and r.headers["location"] == "https://blintchess.com/privacy.html"
+    assert c.get("/health", headers={**VISITOR, "CF-Visitor": '{"scheme":"https"}'}).status_code == 200
+    assert c.get("/health").status_code == 200  # this computer, by http, as always
+
+
+def test_without_a_mail_server_a_visitor_is_not_offered_email_and_no_link_is_made(capsys):
+    c = TestClient(server.app)
+    assert c.get("/api/me", headers=VISITOR).json()["email_ok"] is False
+    assert c.get("/api/me").json()["email_ok"] is True  # this computer: the link comes back on screen
+    r = c.post("/api/auth/email", json={"email": "a@b.co"}, headers=VISITOR)
+    assert r.status_code == 503 and "sign-in link" not in capsys.readouterr().out

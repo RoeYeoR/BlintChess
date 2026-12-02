@@ -89,6 +89,14 @@ def _client_ip(request: Request) -> str:
 
 
 @app.middleware("http")
+async def _https(request: Request, call_next):
+    """A visitor who came by http:// (through the tunnel) goes to the same page on https://."""
+    if "cf-connecting-ip" in request.headers and '"http"' in request.headers.get("cf-visitor", ""):
+        return RedirectResponse(str(request.url.replace(scheme="https")), status_code=308)
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def _limit(request: Request, call_next):
     kind = limits.kind_of(request.method, request.url.path)
     if kind is not None:
@@ -907,8 +915,9 @@ class EmailIn(BaseModel):
 
 
 @app.get("/api/me")
-def get_me(account: str = Depends(me)) -> dict:
-    return accounts.info(_db(), account)
+def get_me(request: Request, account: str = Depends(me)) -> dict:
+    # can this browser sign in by email (a mail server, or this computer, where the link comes back)
+    return {**accounts.info(_db(), account), "email_ok": mailer.configured() or _local(request)}
 
 
 # ---------- chess.com players: proof that one is yours, and asking not to be analysed (identity.py) ----------
@@ -1018,7 +1027,10 @@ def player_include(username: str, account: str = Depends(me)) -> dict:
 
 @app.post("/api/auth/email")
 def sign_in_email(req: EmailIn, request: Request, account: str = Depends(me)) -> dict:
-    """Send a one-time sign-in link. Without a mail server, on this computer, the link comes back here."""
+    """Send a one-time sign-in link. Without a mail server, on this computer, the link comes back here; a
+    visitor (through the tunnel) is told email sign-in is not open yet, and no link is made."""
+    if not mailer.configured() and not _local(request):
+        raise HTTPException(503, "email_unavailable: sign in with Lichess")
     try:
         token = accounts.start_login(_db(), req.email, account)
     except ValueError:
@@ -1196,11 +1208,12 @@ def _student_view(row: dict, L, detail: bool = False) -> dict:
 
 
 @app.get("/api/coach")
-def coach_home(lang: str = "he", account: str = Depends(me)) -> dict:
+def coach_home(request: Request, lang: str = "he", account: str = Depends(me)) -> dict:
     """The coach's page: their name, the invite link, and every student at a glance."""
     L = i18n.get(lang)
     db = _db()
-    return {"signed_in": accounts.info(db, account)["signed_in"], "name": coaching.name(db, account),
+    return {"signed_in": accounts.info(db, account)["signed_in"], "email_ok": mailer.configured() or _local(request),
+            "name": coaching.name(db, account),
             "invite": coaching.current_invite(db, account),
             "students": [_student_view(r, L) for r in coaching.students(db, account)]}
 

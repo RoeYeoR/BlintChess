@@ -72,7 +72,7 @@ def test_a_student_joins_the_coach_sees_their_training_and_sets_a_focus(student_
     [s] = home["students"]
     assert s["username"] == "kid" and s["games"] == 3 and s["activity"]["total"] == 1
     assert s["activity"]["days"][-1] is True and s["activity"]["week_right"] == 0
-    assert "email" not in str(home)  # the coach never sees the student's email
+    assert "example.com" not in str(home)  # the coach never sees the student's email
     assert s["top"][0]["pattern"] == "threat:bishop"
 
     detail = coach.get(f"/api/coach/students/{s['id']}?lang=en").json()
