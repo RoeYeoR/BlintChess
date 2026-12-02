@@ -59,11 +59,17 @@ function hideReport() {
   reportEl.removeAttribute("src");
 }
 
-// A chess.com game link (or just its number) -> the game id.
+// A chess.com game link (or just its number), or a Lichess game link -> the game id.
 function gameIdFrom(text) {
   const s = String(text || "").trim();
-  return s.match(GAME_URL_RE)?.[1] || (/^\d{5,20}$/.test(s) ? s : null);
+  return s.match(GAME_URL_RE)?.[1] || s.match(/lichess\.org\/([A-Za-z0-9]{8})/)?.[1] || (/^\d{5,20}$/.test(s) ? s : null);
 }
+
+// A player inside the app: a chess.com username as it is, a Lichess one as lichess.<name> (sources.py).
+const isLichess = (u) => /^lichess\./i.test(u || "");
+const bareName = (u) => (isLichess(u) ? u.slice(8) : u || "");
+const nameHtml = (u) => `<b dir="ltr">${escapeHtml(bareName(u))}</b>${isLichess(u) ? ' <span class="site-tag">Lichess</span>' : ""}`;
+let wlSite = "chess.com";
 
 async function refresh(force = false) {
   if (busy) return;
@@ -160,21 +166,39 @@ function renderWelcome(error = "") {
     <h1>${escapeHtml(t("wl_title"))}</h1>
     <p class="wl-sub">${escapeHtml(t("wl_sub"))}</p>
     <form class="card wl-card focus" id="wlForm">
-        <label for="wlName">${escapeHtml(t("wl_label"))}</label>
+        <div class="wl-site" role="radiogroup" aria-label="${escapeHtml(t("wl_site"))}">${["chess.com", "lichess"].map((s) =>
+          `<button type="button" role="radio" data-site="${s}" aria-checked="${wlSite === s}">${s === "lichess" ? "Lichess" : "chess.com"}</button>`).join("")}</div>
+        <label for="wlName">${escapeHtml(t(wlSite === "lichess" ? "wl_label_li" : "wl_label"))}</label>
         <input id="wlName" dir="ltr" autocomplete="username" spellcheck="false" required placeholder="username">
-        <button class="btn wl-go" type="submit">${escapeHtml(t("wl_load"))}</button></form>
+        <button class="btn wl-go" type="submit">${escapeHtml(t("wl_load"))}</button>
+        <div id="wlMine"></div></form>
     ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
     <p class="wl-fine">${escapeHtml(t("wl_fine"))}</p></div>`;
   $("wlName")?.focus();
+  fetch(`${SERVER}/api/me`).then((r) => r.json()).then((me) => {
+    if (me.lichess && $("wlMine")) $("wlMine").innerHTML = `<button class="ghost wl-mine" type="button" data-mine="${escapeHtml(me.lichess)}">${t("wl_mine_li", { name: `<b dir="ltr">${escapeHtml(me.lichess)}</b>` })}</button>`;
+  }).catch(() => {});
 }
 
-async function chooseUser(name) {
-  name = String(name || "").trim().replace(/^@/, "");
-  if (!/^[A-Za-z0-9_-]{2,50}$/.test(name)) { return renderWelcome(t("wl_not_found")); }
+statusEl.addEventListener("click", (e) => {
+  const site = e.target.closest("[data-site]")?.dataset.site;
+  if (site) { const typed = $("wlName")?.value || ""; wlSite = site; renderWelcome(); $("wlName").value = typed; return; }
+  const mine = e.target.closest("[data-mine]")?.dataset.mine;
+  if (mine) { wlSite = "lichess"; chooseUser(mine, "lichess"); }
+});
+
+async function chooseUser(name, site = wlSite) {
+  name = String(name || "").trim();
+  const li = name.match(/lichess\.org\/@\/([A-Za-z0-9_-]+)/);  // a pasted profile link says which site
+  if (li) { name = li[1]; site = wlSite = "lichess"; }
+  name = name.replace(/^@/, "");
+  const missing = t(site === "lichess" ? "wl_not_found_li" : "wl_not_found");
+  if (!/^[A-Za-z0-9_-]{2,50}$/.test(name)) { return renderWelcome(missing); }
+  if (site === "lichess") name = `lichess.${name.toLowerCase()}`;
   statusEl.innerHTML = `<div class="welcome"><div class="spinner"></div><p class="muted">${escapeHtml(t("wl_loading"))}</p></div>`;
   let r;
   try { r = await fetch(`${SERVER}/api/games/${encodeURIComponent(name)}?n=${homeN}&lang=${lang}`); } catch { return showServerDown(); }
-  if (r.status === 404 || r.status === 400) { return renderWelcome(t("wl_not_found")); }
+  if (r.status === 404 || r.status === 400) { return renderWelcome(missing); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) return homeError(r.status, d);
   username = name;
@@ -186,7 +210,7 @@ async function chooseUser(name) {
 
 // The list could not load: chess.com not answering (502) gets its own words and a retry.
 function homeError(status, d) {
-  const text = status === 502 ? t("home_cc_down") : t("home_failed", { error: d.detail || status });
+  const text = status === 502 ? t("home_cc_down", { site: isLichess(username) ? "Lichess" : "chess.com" }) : t("home_failed", { error: d.detail || status });
   show(`<p class="error">${escapeHtml(text)}</p><button class="btn" type="button" data-home="retry">${escapeHtml(t("retry"))}</button>`);
 }
 
@@ -343,7 +367,7 @@ const go = (hash) => { if (location.hash === hash) route(); else location.hash =
 // Where the URL says: a view, or one game (#/game/<id>).
 function route() {
   const h = location.hash || "#/today";
-  const gm = h.match(/^#\/game\/(\d{5,20})(?:\/(\d{1,4}))?$/);
+  const gm = h.match(/^#\/game\/(\d{5,20}|[A-Za-z0-9]{8})(?:\/(\d{1,4}))?$/);
   const game = gm?.[1] || null;
   pickedPly = gm?.[2] || null;
   let next = game ? "game" : h === "#/profile" ? "profile" : Object.keys(ROUTES).find((k) => ROUTES[k] === h) || "today";
@@ -1351,7 +1375,7 @@ async function playerState(force = false) {
 }
 
 function excludedCard() {
-  return `<div class="card"><h3>${t("who_excluded", { name: `<span dir="ltr">${escapeHtml(username)}</span>` })}</h3>
+  return `<div class="card"><h3>${t("who_excluded", { name: nameHtml(username) })}</h3>
     <p class="muted">${escapeHtml(t("excluded_body"))}</p></div>`;
 }
 
@@ -1360,10 +1384,11 @@ async function renderWho(force = false) {
   if (!["today", "profile"].includes(view) || !username) { bar.hidden = true; return; }
   const s = await playerState(force);
   if (!s || !["today", "profile"].includes(view)) { bar.hidden = true; return; }
-  const name = `<b dir="ltr">${escapeHtml(username)}</b>`;
+  const name = nameHtml(username);
   bar.className = `who-bar ${s.excluded ? "off" : s.mine ? "mine" : "open"}`;
   bar.innerHTML = s.excluded ? `<span>${t("who_excluded", { name })}</span>`
     : s.mine ? `<span class="who-ok" aria-hidden="true">✓</span><span>${t("who_mine", { name })}</span>`
+    : isLichess(username) ? `<span>${t("who_public", { name })}</span><a class="linkish" href="${SERVER}/auth/lichess">${escapeHtml(t("who_is_me_li"))}</a>`
     : `<span>${t("who_public", { name })}</span><button class="linkish" type="button" data-who="verify">${escapeHtml(t("who_is_me"))}</button>`;
   bar.hidden = false;
 }
@@ -1382,14 +1407,17 @@ async function renderPlayer(note = "") {
   if (!username) { box.innerHTML = ""; return; }
   const s = await playerState(true);
   if (!s) { box.innerHTML = ""; return; }
-  const name = `<b dir="ltr">${escapeHtml(username)}</b>`;
+  const name = nameHtml(username);
   let body;
-  if (s.mine) {
+  if (isLichess(username) && !s.mine) {
+    body = `<p class="acc-who">${t("v_why_li", { name })}</p>
+      <div class="acc-row"><a class="ghost lichess-btn" href="${SERVER}/auth/lichess">${escapeHtml(t("acc_lichess"))}</a></div>`;
+  } else if (s.mine) {
     body = `<p class="acc-who"><span class="who-ok" aria-hidden="true">✓</span> ${t("v_mine", { name })}</p>
       <div class="acc-row">${s.excluded
         ? `<button class="btn" type="button" data-pl="include">${escapeHtml(t("v_include"))}</button><span class="muted">${escapeHtml(t("v_excluded_now"))}</span>`
         : `<button class="ghost danger" type="button" data-pl="exclude">${escapeHtml(t("v_exclude"))}</button>`}
-        <button class="linkish acc-del" type="button" data-pl="release">${escapeHtml(t("v_release"))}</button></div>`;
+        ${isLichess(username) ? "" : `<button class="linkish acc-del" type="button" data-pl="release">${escapeHtml(t("v_release"))}</button>`}</div>`;
   } else if (verifyCode) {
     body = `<ol class="v-steps">
         <li>${escapeHtml(t("v_step_copy"))}<div class="v-code"><code dir="ltr">${escapeHtml(verifyCode.code)}</code>

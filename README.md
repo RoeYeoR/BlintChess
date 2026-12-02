@@ -4,8 +4,8 @@
 
 *Train the eye on your own games.*
 
-A chess-training web app built from your own mistakes. Enter a chess.com username: BlintChess reads the
-player's **finished** public games, finds with Stockfish the moments that cost them, reduces each one to the
+A chess-training web app built from your own mistakes. Enter a chess.com or Lichess username: BlintChess
+reads the player's **finished** public games, finds with Stockfish the moments that cost them, reduces each one to the
 pattern behind it, and turns those patterns into a short daily session. It then measures whether the trained
 patterns really come back less often in later games.
 
@@ -14,8 +14,8 @@ patterns really come back less often in later games.
 Stockfish decides what went wrong, and code turns the engine's facts into words. By default there is no LLM,
 so nothing to pay per game and nothing to hallucinate. English and Hebrew.
 
-> BlintChess is independent and not affiliated with chess.com. It uses only the Published-Data API, which
-> holds finished games, so nothing here can run during a live game.
+> BlintChess is independent and not affiliated with chess.com or Lichess. It reads only finished games
+> (chess.com's Published-Data API, Lichess's public games API), so nothing here can run during a live game.
 
 ## What it does
 
@@ -122,13 +122,15 @@ Optional settings in `.env`:
 | `COACH_LLM=1` | Turn on the LLM explanations. |
 | `BLINT_LLM_DAILY_TOKENS`, `BLINT_LLM_MONTHLY_TOKENS` | The LLM token budgets. |
 
-Tests: `.venv/Scripts/python -m pytest` (234 tests).
+Tests: `.venv/Scripts/python -m pytest` (239 tests).
 
 ## Deep dive
 
 ### Pipeline
 
-1. `chesscom.py`: finished games from the chess.com Published-Data API.
+1. `chesscom.py` and `sources.py`: finished games from the chess.com Published-Data API or the Lichess API.
+   A Lichess game is turned into the shape of a chess.com archive game, so the rest of the pipeline is the
+   same; a Lichess player is `lichess.<name>` inside the app, so the same name on both sites never mixes.
 2. `analysis.py`: Stockfish evaluates every position, with two lines (multipv=2) to tell a single good move
    from one of several. The results are cached in the database per position, search setting and engine build
    (`enginecache.py`).

@@ -34,8 +34,8 @@ TAKEAWAY = {
     "missed:forcing": "take.mine_forcing", "missed:quiet": "take.mine_quiet",
 }
 BUCKETS = ((1, 10), (11, 20), (21, 30), (31, 999))
-_NAME_RE = re.compile(r"^[a-z0-9_-]{2,50}$")
-_ID_RE = re.compile(r"^\d{5,20}$")
+_NAME_RE = re.compile(r"^(?:lichess\.)?[a-z0-9_-]{2,50}$")  # a Lichess player: lichess.<name>
+_ID_RE = re.compile(r"^(?:\d{5,20}|[A-Za-z0-9]{8})$")  # chess.com or Lichess
 
 
 def outcome(result: str, color: str) -> str:

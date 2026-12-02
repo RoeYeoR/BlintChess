@@ -52,6 +52,7 @@ from .motifs import _Probe
 from .why import explain
 from .analysis import PROJECT_ROOT, find_stockfish
 from .chesscom import ChessComClient
+from . import sources
 from .explain import explain_review
 from .report import render
 from .replay import REPLAY_VERSION
@@ -59,8 +60,8 @@ from .review import lessons_pgn, review_pgn
 from .script import write_script
 
 REVIEWS_DIR = PROJECT_ROOT / "reviews"
-_GAME_ID_RE = re.compile(r"^\d{5,20}$")
-_USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{2,50}$")
+_GAME_ID_RE = re.compile(r"^(?:\d{5,20}|[A-Za-z0-9]{8})$")  # chess.com: a number; Lichess: 8 letters and digits
+_USERNAME_RE = re.compile(r"^(?:lichess\.)?[A-Za-z0-9_-]{2,50}$")  # a Lichess player: lichess.<name> (sources.py)
 
 load_dotenv(PROJECT_ROOT / ".env")
 app = FastAPI(title="BlintChess")
@@ -89,7 +90,7 @@ async def _limit(request: Request, call_next):
     return await call_next(request)
 
 
-_PLAYER_PATH = re.compile(r"^/(?:api/(?:games|profile|gear|briefing|atlas|transfer|today|labels|flash|puzzles)|label)/([A-Za-z0-9_-]{2,50})(?:/|$)")
+_PLAYER_PATH = re.compile(r"^/(?:api/(?:games|profile|gear|briefing|atlas|transfer|today|labels|flash|puzzles)|label)/((?:lichess\.)?[A-Za-z0-9_-]{2,50})(?:/|$)")
 
 
 @app.middleware("http")
@@ -244,7 +245,7 @@ def _run_review(req: "ReviewRequest", game: dict, account: str | None = None) ->
         with chess.engine.SimpleEngine.popen_uci(path) as engine:
             review = review_pgn(
                 game["pgn"],
-                req.username,
+                sources.name(req.username),
                 engine,
                 game_url=game.get("url"),
                 time_class=game.get("time_class"),
@@ -323,7 +324,7 @@ def game_status(game_id: str, username: str, lang: str = "he") -> dict:
     if not _GAME_ID_RE.match(game_id) or not _USERNAME_RE.match(username):
         raise HTTPException(400, "invalid game id or username")
     if game_id not in _finished:
-        game = ChessComClient().find_game(username, game_id)
+        game = _games_client(username).find_game(sources.name(username), game_id)
         if game is not None:
             _finished[game_id] = game.get("end_time", 0)
     return {
@@ -337,9 +338,9 @@ def game_status(game_id: str, username: str, lang: str = "he") -> dict:
 def create_review(req: ReviewRequest, account: str = Depends(me)) -> dict:
     """Start (or join) the analysis of a game. Returns at once; poll GET /api/reviews/{id}."""
     if not _GAME_ID_RE.match(req.game_id):
-        raise HTTPException(400, "game_id must be the number from the game URL")
+        raise HTTPException(400, "game_id must be the id from the game URL")
     if not _USERNAME_RE.match(req.username):
-        raise HTTPException(400, "invalid chess.com username")
+        raise HTTPException(400, "invalid username")
     if identity.excluded(_db(), req.username):
         raise HTTPException(403, "this player asked not to be analysed")
 
@@ -351,7 +352,7 @@ def create_review(req: ReviewRequest, account: str = Depends(me)) -> dict:
         if _jobs.get(key, {}).get("status") == "running":
             return _job_view(key)
 
-        game = ChessComClient().find_game(req.username, req.game_id)
+        game = _games_client(req.username).find_game(sources.name(req.username), req.game_id)
         if game is None and req.moves:
             try:
                 game = {"pgn": pgn_from_page(req.username, req.moves, req.color or "", req.result or "")}
@@ -475,14 +476,14 @@ def _build_profile(username: str, count: int) -> None:
         with chess.engine.SimpleEngine.popen_uci(path) as engine:
             for game in todo:
                 try:
-                    found = lessons_pgn(game["pgn"], username, engine, cache=cache)
+                    found = lessons_pgn(game["pgn"], sources.name(username), engine, cache=cache)
                 except ValueError:
                     found = None  # an odd PGN; the rest still count
                 if found is not None:
                     store.save(_game_id(game), profiles.record(
                         color=found["color"], result=found["result"], end_time=game.get("end_time", 0),
                         lessons=found["lessons"], time_control=found["time_control"], time_class=game.get("time_class"),
-                        clock=found.get("clock"), opponent=(gamelist.summary(game, username) or {}).get("opponent")))
+                        clock=found.get("clock"), opponent=(gamelist.summary(game, sources.name(username)) or {}).get("opponent")))
                 job["done"] += 1
                 job.setdefault("tried", []).append(_game_id(game))
                 joblog.update(_db(), logged, done=job["done"])
@@ -500,11 +501,11 @@ _LIST_TTL = 120  # seconds: the home polls while games are analysed; chess.com i
 
 
 def _recent_games(username: str, n: int) -> list[dict]:
-    """The player's n newest games from chess.com, kept for a couple of minutes."""
+    """The player's n newest games from chess.com or Lichess, kept for a couple of minutes."""
     key = username.lower()
     at, have, games = _game_lists.get(key, (0.0, 0, []))
     if time.time() - at > _LIST_TTL or have < n:
-        games = ChessComClient().games(key, n)
+        games = _games_client(key).games(sources.name(key), n)
         _game_lists[key] = (time.time(), n, games)
     return games[:n]
 
@@ -523,26 +524,27 @@ def list_games(username: str, n: int = 25, lang: str = "he") -> dict:
     and the costliest mistake of the latest game as a puzzle. Games not analysed yet start being
     analysed in the background (newest first); poll this to watch them fill in."""
     if not _USERNAME_RE.match(username):
-        raise HTTPException(400, "invalid chess.com username")
+        raise HTTPException(400, "invalid username")
     n = max(1, min(n, gamelist.MOST))
+    site = sources.platform(username)
     try:
         games = _recent_games(username, n)
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 404:
-            raise HTTPException(404, "user_not_found: no chess.com player by this name") from None
-        raise HTTPException(502, f"chess.com answered {e.response.status_code}") from None
+            raise HTTPException(404, f"user_not_found: no {site} player by this name") from None
+        raise HTTPException(502, f"{site} answered {e.response.status_code}") from None
     except httpx.HTTPError:
-        raise HTTPException(502, "could not reach chess.com") from None
+        raise HTTPException(502, f"could not reach {site}") from None
     store = profiles.ProfileStore(REVIEWS_DIR, username)
     records = store.records()
     analysed = {r["game_id"]: r for r in records if r.get("game_id")}
     for g in games:
         rec = analysed.get(gamelist.game_id(g))
-        if rec is not None and not rec.get("opponent") and (row := gamelist.summary(g, username)):
+        if rec is not None and not rec.get("opponent") and (row := gamelist.summary(g, sources.name(username))):
             rec["opponent"] = row["opponent"]
             store.save(rec["game_id"], {k: v for k, v in rec.items() if k != "game_id"})
     reviewed = {gamelist.game_id(g) for g in games if _GAME_ID_RE.match(gamelist.game_id(g)) and _paths(_key(gamelist.game_id(g), lang))[0].exists()}
-    rows = gamelist.listing(games, username, analysed, reviewed)
+    rows = gamelist.listing(games, sources.name(username), analysed, reviewed)
     # Analyse what is still pending, unless a build is running, just failed (a minute's rest), or
     # already tried those games (an odd PGN stays pending rather than being retried on every poll).
     job = _profile_jobs.get(username.lower()) or {}
@@ -576,8 +578,7 @@ def get_profile(username: str, lang: str = "he", game_id: str | None = None, mis
     built = profiles.build(records, i18n.get(lang), game_id, mission=mission)
     if built["mission"] is not None:
         Wardrobe(REVIEWS_DIR, username, account).record_mission(game_id, built["mission"]["done"])
-    accounts.connect(_db(), account, username)
-    _resolve_soon(username)
+    _connect(account, username)
     wardrobe = Wardrobe(REVIEWS_DIR, username, account)
     week = weekly(records, PuzzleBook(REVIEWS_DIR, username, account).schedule(), wardrobe.missions(), i18n.get(lang), time.time())
     return {**built, "gear": wardrobe.gear(i18n.get(lang)), "week": week, "build": {k: v for k, v in (_profile_jobs.get(username.lower()) or {}).items() if k != "tried"} or None}
@@ -603,7 +604,7 @@ def get_briefing(username: str, lang: str = "he") -> dict:
 # ---------- flash drills: the player's own patterns, two seconds each ----------
 
 _flash_jobs: dict[str, dict] = {}  # username -> {"status", "done", "total", "error"}
-_FLASH_ID_RE = re.compile(r"^\d{5,20}-s?\d{1,4}$")  # s: a safe position (a decoy)
+_FLASH_ID_RE = re.compile(r"^(?:\d{5,20}|[A-Za-z0-9]{8})-s?\d{1,4}$")  # s: a safe position (a decoy)
 
 
 def _build_flash(username: str) -> None:
@@ -726,8 +727,7 @@ def get_today(username: str, lang: str = "he", account: str = Depends(me)) -> di
     at, _, _ = _game_lists.get(key, (0.0, 0, []))
     if time.time() - at > _LIST_TTL and _profile_jobs.get(key, {}).get("status") != "running":
         threading.Thread(target=_refresh_games, args=(username,), daemon=True).start()
-    accounts.connect(_db(), account, username)
-    _resolve_soon(username)
+    _connect(account, username)
     book, records = _flash_book(username, account)
     due = PuzzleBook(REVIEWS_DIR, username, account).due(L)
     drills = book.drills(records, L, n=8)  # its own mix, with a safe position or two among them
@@ -803,7 +803,7 @@ def answer_flash(username: str, drill_id: str, req: FlashAnswer, account: str = 
 
 # ---------- personal puzzles ----------
 
-_PUZZLE_ID_RE = re.compile(r"^\d{5,20}-\d{1,4}$")
+_PUZZLE_ID_RE = re.compile(r"^(?:\d{5,20}|[A-Za-z0-9]{8})-\d{1,4}$")
 
 
 class PuzzleAnswer(BaseModel):
@@ -894,6 +894,18 @@ def get_me(account: str = Depends(me)) -> dict:
 _resolved: dict[str, float] = {}
 
 
+def _games_client(username: str):
+    """The games client for this player's site (its methods take sources.name(username))."""
+    return sources.LichessGames() if sources.platform(username) == sources.LICHESS else ChessComClient()
+
+
+def _connect(account: str, username: str) -> None:
+    """The account uses this player's games (a chess.com player is also looked up now and then)."""
+    accounts.connect(_db(), account, sources.name(username), platform=sources.platform(username))
+    if sources.platform(username) == sources.CHESSCOM:
+        _resolve_soon(username)
+
+
 def _resolve_soon(username: str) -> None:
     """Look the player up on chess.com now and then (in the background): a new username moves everything."""
     key = username.lower()
@@ -912,8 +924,16 @@ def _resolve_soon(username: str) -> None:
 
 def _player(username: str) -> str:
     if not _USERNAME_RE.match(username):
-        raise HTTPException(400, "invalid chess.com username")
+        raise HTTPException(400, "invalid username")
     return username.lower()
+
+
+def _chesscom_player(username: str) -> str:
+    """Proof by a code in the profile is for chess.com; a Lichess player proves it by signing in."""
+    name = _player(username)
+    if sources.platform(name) != sources.CHESSCOM:
+        raise HTTPException(400, "a Lichess player proves it by signing in with Lichess")
+    return name
 
 
 @app.get("/api/players/{username}")
@@ -926,7 +946,7 @@ def get_player(username: str, account: str = Depends(me)) -> dict:
 @app.post("/api/players/{username}/verify")
 def verify_start(username: str, account: str = Depends(me)) -> dict:
     """A one-time code to put in the Location field of the player's chess.com profile."""
-    name = _player(username)
+    name = _chesscom_player(username)
     try:
         return {**identity.start(_db(), ChessComClient(), account, name), "minutes": identity.CHALLENGE_MINUTES}
     except identity.NoSuchPlayer:
@@ -937,7 +957,7 @@ def verify_start(username: str, account: str = Depends(me)) -> dict:
 
 @app.post("/api/players/{username}/check")
 def verify_check(username: str, account: str = Depends(me)) -> dict:
-    name = _player(username)
+    name = _chesscom_player(username)
     try:
         status = identity.check(_db(), ChessComClient(), account, name)
     except httpx.HTTPError:
@@ -947,7 +967,7 @@ def verify_check(username: str, account: str = Depends(me)) -> dict:
 
 @app.delete("/api/players/{username}")
 def verify_release(username: str, account: str = Depends(me)) -> dict:
-    identity.release(_db(), account, _player(username))
+    identity.release(_db(), account, _chesscom_player(username))
     return {"mine": False}
 
 

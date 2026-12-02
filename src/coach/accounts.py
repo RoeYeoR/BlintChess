@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 from . import db as dbs
+from . import sources
 from . import identity
 
 SESSION_DAYS = 180
@@ -208,9 +209,10 @@ def export(db: dbs.Database, account: str) -> dict:
 def delete(root: Path, db: dbs.Database, account: str) -> None:
     """Forget an account: its sessions, links, connections, own training and usage, and the analysis of
     any chess.com player that no other account connects (it can be rebuilt from public games)."""
-    names = [r["username"] for r in db.all("SELECT username FROM connections WHERE account_id=? AND platform='chess.com'", (account,))]
-    orphans = [n for n in names
-               if not db.one("SELECT 1 FROM connections WHERE platform='chess.com' AND username=? AND account_id<>?", (n, account))]
+    conns = db.all("SELECT platform, username FROM connections WHERE account_id=?", (account,))
+    orphans = [sources.key(r["platform"], r["username"]) for r in conns
+               if not db.one("SELECT 1 FROM connections WHERE platform=? AND username=? AND account_id<>?",
+                             (r["platform"], r["username"], account))]
     db.drop_owner(dbs.account_owner(account))
     with db.tx() as c:
         c.execute("DELETE FROM usage WHERE account_id=?", (account,))

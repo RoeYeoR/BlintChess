@@ -829,3 +829,10 @@ h2 { font-weight: 800; font-size: clamp(21px, 2.2vw, 26px); letter-spacing: -.3p
 .acc-or { margin: 2px 0 0; font-size: 13px; }
 .acc-also { font-size: 13px; }
 .acc-also b, .acc-who b { color: var(--ink); }
+
+/* where the player plays: chess.com or Lichess */
+.wl-site { display: flex; gap: 6px; padding: 4px; border-radius: var(--r-md); background: rgba(191, 197, 206, .06); border: 1px solid var(--line-2); margin-bottom: 12px; }
+.wl-site button { flex: 1; font: 600 13.5px/1 var(--f-body); color: var(--text-2); background: none; border: 0; border-radius: 8px; padding: 9px 10px; cursor: pointer; }
+.wl-site button[aria-checked="true"] { color: var(--ink); background: rgba(255, 172, 66, .14); box-shadow: inset 0 0 0 1px rgba(255, 172, 66, .55); }
+.wl-mine { width: 100%; margin-top: 10px; }
+.site-tag { font: 600 11px/1 var(--f-body); color: var(--text-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 6px; vertical-align: middle; }

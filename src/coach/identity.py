@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 from . import db as dbs
+from . import sources
 
 PLATFORM = "chess.com"
 CHALLENGE_MINUTES = 30
@@ -60,8 +61,8 @@ def _record(db: dbs.Database, profile: dict, now: float | None = None) -> str:
     return pid
 
 
-def player_id(db: dbs.Database, username: str) -> str | None:
-    row = db.one("SELECT player_id FROM players WHERE platform=? AND username=?", (PLATFORM, username.lower()))
+def player_id(db: dbs.Database, username: str, platform: str = PLATFORM) -> str | None:
+    row = db.one("SELECT player_id FROM players WHERE platform=? AND username=?", (platform, username.lower()))
     return row["player_id"] if row else None
 
 
@@ -116,9 +117,11 @@ def check(db: dbs.Database, client, account: str, username: str, now: float | No
     return "verified"
 
 
-def owns(db: dbs.Database, account: str, username: str) -> bool:
-    pid = player_id(db, username)
-    return bool(pid and db.one("SELECT 1 FROM ownership WHERE platform=? AND player_id=? AND account_id=?", (PLATFORM, pid, account)))
+def owns(db: dbs.Database, account: str, key: str) -> bool:
+    """Whether the account has shown it is this player (key: the app's name, see sources.py)."""
+    platform, name = sources.split(key)
+    pid = player_id(db, name, platform)
+    return bool(pid and db.one("SELECT 1 FROM ownership WHERE platform=? AND player_id=? AND account_id=?", (platform, pid, account)))
 
 
 def owned(db: dbs.Database, account: str, platform: str = PLATFORM) -> list[str]:
@@ -137,19 +140,21 @@ def release(db: dbs.Database, account: str, username: str) -> None:
 
 # ---------- a player who does not want to be analysed ----------
 
-def excluded(db: dbs.Database, username: str) -> bool:
-    return bool(db.one("SELECT 1 FROM excluded WHERE platform=? AND username=?", (PLATFORM, username.lower())))
+def excluded(db: dbs.Database, key: str) -> bool:
+    platform, name = sources.split(key)
+    return bool(db.one("SELECT 1 FROM excluded WHERE platform=? AND username=?", (platform, name.lower())))
 
 
 def exclude(db: dbs.Database, root: Path, account: str, username: str, now: float | None = None) -> None:
     """The player (proven) asks not to be analysed: their analysis goes, and stays gone. Raises PermissionError."""
     if not owns(db, account, username):
         raise PermissionError("only the player, once verified, can ask for this")
-    name, pid = username.lower(), player_id(db, username)
+    platform, bare = sources.split(username)
+    pid, key = player_id(db, bare, platform), sources.key(platform, bare)
     with db.tx() as c:
-        c.execute("INSERT OR REPLACE INTO excluded VALUES (?,?,?,?)", (PLATFORM, pid, name, _now(now)))
-    db.drop_owner(dbs.user_owner(name))
-    folder = Path(root) / "profiles" / name  # analysis kept in files before the database
+        c.execute("INSERT OR REPLACE INTO excluded VALUES (?,?,?,?)", (platform, pid, bare.lower(), _now(now)))
+    db.drop_owner(dbs.user_owner(key))
+    folder = Path(root) / "profiles" / key  # analysis kept in files before the database
     if folder.is_dir():
         import shutil
 
@@ -159,5 +164,6 @@ def exclude(db: dbs.Database, root: Path, account: str, username: str, now: floa
 def include(db: dbs.Database, account: str, username: str) -> None:
     if not owns(db, account, username):
         raise PermissionError("only the player, once verified, can undo this")
+    platform, bare = sources.split(username)
     with db.tx() as c:
-        c.execute("DELETE FROM excluded WHERE platform=? AND username=?", (PLATFORM, username.lower()))
+        c.execute("DELETE FROM excluded WHERE platform=? AND username=?", (platform, bare.lower()))
