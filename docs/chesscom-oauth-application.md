@@ -13,7 +13,7 @@ here on purpose.
 
 **App name:** BlintChess
 
-**Website / repository:** https://github.com/RoeYeoR/RoeYeoR-BlintChess (public hosting to follow)
+**Website / repository:** https://blintchess.com (hosting to follow) · https://github.com/RoeYeoR/BlintChess
 
 **Contact:** [your name], [your email]
 
@@ -61,5 +61,10 @@ any conditions you set.
 
 **Expected users:** [beta: tens of players; later, a few thousand]
 
-**Redirect URI(s):** [https://<the hosted domain>/auth/chesscom/callback]. Needed after approval; the hosted
-address is not chosen yet.
+**Redirect URI(s):**
+
+```
+https://blintchess.com/auth/chesscom/callback
+http://localhost:8000/auth/chesscom/callback
+http://127.0.0.1:8000/auth/chesscom/callback
+```
