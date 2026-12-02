@@ -1,0 +1,405 @@
+<title>הרגע שבו זה הוכרע</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Secular+One&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* A deliberately single, dark, cinematic look: the coach's own world, not chess.com's. */
+:root{
+  color-scheme:dark;
+  --bg:#070d14; --surface:#0f1a24; --surface-2:#15232f; --line:#22384a; --text:#eef4f7; --muted:#8fa6b5;
+  --brand:#36c2b4; --violet:#7c6cf0; --coral:#ff7a6b; --amber:#f5b547;
+  --light-sq:#c9d4db; --dark-sq:#5b7183;
+  --display:"Secular One","Assistant",system-ui,sans-serif;
+  --body:"Assistant","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#12233a 0%,var(--bg) 60%) fixed,var(--bg);color:var(--text);font:16px/1.6 var(--body)}
+.page{max-width:1080px;margin:0 auto;padding-block:32px 64px;padding-inline:16px}
+.eyebrow{font:600 13px/1 var(--body);letter-spacing:.08em;color:var(--brand)}
+h1{font:400 clamp(30px,5vw,48px)/1.1 var(--display);margin:10px 0 8px;text-wrap:balance}
+.lede{color:var(--muted);max-width:62ch;margin:0}
+.stage{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:28px;margin-top:28px;align-items:start}
+@media (max-width:900px){.stage{grid-template-columns:1fr}}
+
+/* heartbeat graph */
+.pulse{background:linear-gradient(180deg,var(--surface),#0b141c);border:1px solid var(--line);border-radius:14px 14px 0 0;padding:10px 12px 4px;border-bottom:0}
+.pulse svg{display:block;width:100%;height:auto;direction:ltr}
+.pulse .lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);padding:0 2px}
+
+/* board */
+.boardwrap{position:relative;border:1px solid var(--line);border-radius:0 0 14px 14px;overflow:hidden;background:#000}
+.board{position:relative;width:100%;aspect-ratio:1;direction:ltr;container-type:inline-size;transition:transform .9s cubic-bezier(.2,.7,.2,1),filter .9s}
+.board.freeze{transform:scale(1.02)}
+.squares{position:absolute;inset:0;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr)}
+.squares div{position:relative}
+.squares .l{background:var(--light-sq)} .squares .d{background:var(--dark-sq)}
+.squares span{position:absolute;font:600 2.2cqw var(--body);opacity:.75}
+.squares .rk{top:3px;left:4px} .squares .fl{bottom:2px;right:4px}
+.squares .l span{color:var(--dark-sq)} .squares .d span{color:var(--light-sq)}
+.pieces{position:absolute;inset:0}
+.pc{position:absolute;top:0;left:0;width:12.5%;height:12.5%;display:grid;place-items:center;font-size:10cqw;line-height:1;
+  font-family:"Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",serif;transition:transform var(--t,.18s) cubic-bezier(.3,.7,.2,1),opacity .25s;z-index:2}
+.pc.w{color:#fbfbf8;text-shadow:0 0 1px #111,0 0 1px #111,0 1px 1px #111,1px 0 1px #111,-1px 0 1px #111}
+.pc.b{color:#10151a;text-shadow:0 1px 0 rgba(255,255,255,.25)}
+.pc.gone{opacity:0}
+.pc.lit{z-index:5;filter:drop-shadow(0 0 1.2cqw rgba(255,122,107,.95))}
+.dim{position:absolute;inset:0;background:rgba(3,7,12,.62);opacity:0;transition:opacity .7s;z-index:3;pointer-events:none}
+.dim.on{opacity:1}
+.vignette{position:absolute;inset:0;pointer-events:none;z-index:6;box-shadow:inset 0 0 0 0 rgba(0,0,0,0);transition:box-shadow 1s}
+.vignette.on{box-shadow:inset 0 0 12cqw 2cqw rgba(0,0,0,.75)}
+.fx{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
+.rewind{position:absolute;top:12px;left:12px;z-index:7;font:700 14px/1 var(--mono);color:var(--brand);background:rgba(7,13,20,.8);border:1px solid var(--line);padding:6px 10px;border-radius:999px;opacity:0;transition:opacity .3s}
+.rewind.on{opacity:1}
+.hot{position:absolute;inset:0;z-index:8;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr)}
+.hot[hidden]{display:none}
+.hot button{all:unset;cursor:pointer}
+.hot button:focus-visible{outline:3px solid var(--brand);outline-offset:-3px}
+.hot button.sel{box-shadow:inset 0 0 0 4px var(--brand)}
+.overlay{position:absolute;inset:0;z-index:9;display:grid;place-items:center;background:rgba(3,7,12,.72);opacity:0;pointer-events:none;transition:opacity .6s}
+.overlay.on{opacity:1}
+.overlay div{text-align:center}
+.overlay b{display:block;font:400 clamp(40px,9cqw,72px)/1 var(--display);color:var(--coral)}
+.overlay span{color:var(--muted)}
+
+/* narration */
+.side{display:flex;flex-direction:column;gap:14px}
+.scene-tag{font:700 12px/1 var(--mono);letter-spacing:.08em;color:var(--brand)}
+.narr{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 20px;min-height:190px}
+.narr h2{font:400 26px/1.25 var(--display);margin:6px 0 10px;text-wrap:balance}
+.narr p{margin:0 0 8px;color:#d6e2e9}
+.narr .muted{color:var(--muted);font-size:14px}
+.san{font-family:var(--mono);font-weight:700;color:#fff;unicode-bidi:isolate;direction:ltr}
+.controls{display:flex;gap:10px;flex-wrap:wrap}
+.btn{font:700 15px/1 var(--body);border:0;border-radius:12px;padding:12px 18px;cursor:pointer;color:#fff;background:linear-gradient(135deg,var(--brand),var(--violet))}
+.btn.ghost{background:var(--surface-2);border:1px solid var(--line);font-weight:600}
+.btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font:600 13px/1 var(--body);color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:999px;padding:7px 11px;cursor:pointer}
+.chips button[aria-current="step"]{color:var(--bg);background:var(--brand);border-color:var(--brand)}
+
+/* diagnosis */
+.diag{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 10px}
+.diag div{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.diag b{display:block;font:400 30px/1.1 var(--display);color:var(--coral)}
+.diag span{font-size:13px;color:var(--muted)}
+.dots{display:grid;grid-template-columns:repeat(14,1fr);gap:4px;margin-top:6px;direction:ltr}
+.dots i{aspect-ratio:1;border-radius:50%;background:var(--line);transition:background .4s,transform .4s}
+.dots i.hit{background:var(--coral);transform:scale(1.15)}
+.notes{margin-top:36px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.notes div{border-top:2px solid var(--line);padding-top:10px;color:var(--muted);font-size:14.5px}
+.notes b{color:var(--text);display:block;margin-bottom:4px}
+@media (max-width:700px){.notes{grid-template-columns:1fr}.diag{grid-template-columns:1fr}}
+@keyframes ring{0%{r:0;opacity:1}70%{opacity:.9}100%{r:46;opacity:0}}
+@keyframes spark{to{transform:translate(var(--dx),var(--dy));opacity:0}}
+@media (prefers-reduced-motion:reduce){.pc,.board,.dim,.vignette{transition:none!important}}
+</style>
+
+<div class="page" dir="rtl">
+  <div class="eyebrow">ChessCoach · קונספט חזותי</div>
+  <h1>הרגע שבו זה הוכרע</h1>
+  <p class="lede">במקום דוח אחרי הפסד: הלוח מריץ את המשחק אחורה עד הרגע שהכריע אותו, ומראה ב"ראיית רנטגן" מה פספסת. המשחק אמיתי, RoeYeoR נגד budda110 (בולט 1+1), וכל העמדות והערכים בדמו מחושבים בידי Stockfish.</p>
+
+  <div class="stage">
+    <div>
+      <div class="pulse">
+        <svg id="pulse" viewBox="0 0 600 116" role="img" aria-label="סיכויי הניצחון שלך לאורך המשחק"></svg>
+        <div class="lbl"><span>סיכויי הניצחון שלך</span><span id="pulseVal"></span></div>
+      </div>
+      <div class="boardwrap">
+        <div class="board" id="board">
+          <div class="squares" id="squares"></div>
+          <div class="pieces" id="pieces"></div>
+          <div class="dim" id="dim"></div>
+          <svg class="fx" id="fx" viewBox="0 0 800 800"></svg>
+          <div class="vignette" id="vig"></div>
+          <div class="rewind" id="rewind">◀◀ מריץ אחורה</div>
+          <div class="hot" id="hot" hidden></div>
+          <div class="overlay" id="over"><div><b>0–1</b><span>הפסדת · נכנעת במסע 26</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="chips" id="chips" aria-label="סצנות"></div>
+      <div class="narr" aria-live="polite">
+        <div class="scene-tag" id="tag"></div>
+        <h2 id="title"></h2>
+        <div id="body"></div>
+      </div>
+      <div class="controls">
+        <button class="btn" id="play">▶ הפעל מההתחלה</button>
+        <button class="btn ghost" id="next">לסצנה הבאה</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div><b>הרצה לאחור</b>הלוח חוזר ברצף מהסוף אל רגע ההכרעה, וקו סיכויי הניצחון נע איתו כמו מוניטור דופק.</div>
+    <div><b>ראיית רנטגן</b>כל לקיחה ושח שהיריב יכול לשחק מופיעים כקרני אור. הקרן שמכריעה בוערת, והכלים שהיא תוקפת מסומנים.</div>
+    <div><b>תורך</b>השחקן לא קורא הסבר: הוא מחפש בעצמו את המסע של היריב. ככה מתאמנים על מה שבאמת חסר לו.</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+(() => {
+// ---------- data: the real game, analysed by Stockfish ----------
+const SANS = ["e4","c5","Nf3","Nc6","d4","cxd4","Nxd4","Nxd4","Qxd4","d6","f4","Nf6","Be3","g6","Nc3","Bg7","Qd2","O-O","Bc4","Be6","Bb3","Bxb3","axb3","Qc7","O-O","a5","f5","Qc6","Nd5","Rac8","c4","b5","Rxa5","bxc4","Nxe7+","Kh8","Nxc6","Rxc6","bxc4","Rxc4","Qxd6","Nxe4","Qb6","Rc2","b4","Bc3","fxg6","hxg6","Bd4+","Bxd4+","Qxd4+"];
+const WP = [0.475,0.481,0.471,0.468,0.463,0.466,0.478,0.474,0.406,0.404,0.393,0.41,0.399,0.465,0.457,0.458,0.458,0.505,0.497,0.556,0.535,0.574,0.544,0.539,0.486,0.506,0.487,0.499,0.486,0.497,0.045,0.472,0.036,0.273,0.044,0.05,0.044,0.041,0.037,0.043,0.04,0.044,0.034,0.05,0.038,0.054,0.037,0.037,0.031,0.035,0.025,0.025];
+const FORCING = [{from:"d2",to:"a5"},{from:"a1",to:"a5"},{from:"f5",to:"g6"},{from:"d5",to:"f6"}];
+const KILLER = {from:"d5",to:"e7",san:"Nxe7+"};
+const FORKED = ["g8","c6","c8"];
+const DECIDE = 29; // plies before 15...Rac8
+const FLIP = true; // you played Black
+
+const GLYPH = {k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"}, VS = "︎";
+const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;"})[c]);
+const san = (s) => `<bdi class="san">${esc(s)}</bdi>`;
+
+if (typeof Chess === "undefined") { $("title").textContent = "ספריית השחמט לא נטענה. רענן את הדף."; return; }
+
+// ---------- board with persistent piece elements, so moves slide ----------
+const squaresEl = $("squares"), piecesEl = $("pieces"), fx = $("fx");
+for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+  const file = FLIP ? 7 - c : c, rank = FLIP ? r + 1 : 8 - r;
+  const d = document.createElement("div");
+  d.className = (file + rank) % 2 === 1 ? "l" : "d";
+  if (c === 0) d.innerHTML += `<span class="rk">${rank}</span>`;
+  if (r === 7) d.innerHTML += `<span class="fl">${"abcdefgh"[file]}</span>`;
+  squaresEl.appendChild(d);
+}
+const cell = (sq) => { const f = "abcdefgh".indexOf(sq[0]), r = +sq[1] - 1; return { col: FLIP ? 7 - f : f, row: FLIP ? r : 7 - r }; };
+const center = (sq) => { const { col, row } = cell(sq); return { x: col * 100 + 50, y: row * 100 + 50 }; };
+
+let chess, bySq = {};
+function makePiece(sq, type, color) {
+  const el = document.createElement("div");
+  el.className = `pc ${color}`;
+  el.textContent = GLYPH[type] + VS;
+  put(el, sq);
+  piecesEl.appendChild(el);
+  bySq[sq] = el;
+  return el;
+}
+function put(el, sq) { const { col, row } = cell(sq); el.style.transform = `translate(${col * 100}%, ${row * 100}%)`; }
+function setPly(n) {
+  chess = new Chess(); piecesEl.innerHTML = ""; bySq = {};
+  for (let i = 0; i < n; i++) chess.move(SANS[i]);
+  const b = chess.board();
+  b.forEach((row, r) => row.forEach((p, f) => { if (p) makePiece("abcdefgh"[f] + (8 - r), p.type, p.color); }));
+  drawPulse(n);
+}
+const ply = () => chess.history().length;
+const rookHop = (m, back) => {
+  if (!/[kq]/.test(m.flags)) return;
+  const r = m.color === "w" ? "1" : "8", [a, b] = m.flags.includes("k") ? ["h" + r, "f" + r] : ["a" + r, "d" + r];
+  const [from, to] = back ? [b, a] : [a, b];
+  const el = bySq[from]; delete bySq[from]; bySq[to] = el; put(el, to);
+};
+function forward(dur) {
+  const m = chess.move(SANS[ply()]);
+  const capSq = m.flags.includes("e") ? m.to[0] + m.from[1] : m.to;
+  if (m.captured && bySq[capSq]) { const dead = bySq[capSq]; dead.classList.add("gone"); setTimeout(() => dead.remove(), 250); delete bySq[capSq]; }
+  const el = bySq[m.from]; delete bySq[m.from]; bySq[m.to] = el;
+  el.style.setProperty("--t", `${dur}ms`); put(el, m.to);
+  if (m.promotion) el.textContent = GLYPH[m.promotion] + VS;
+  rookHop(m, false);
+  drawPulse(ply());
+  return m;
+}
+function backward(dur) {
+  const m = chess.undo();
+  const el = bySq[m.to]; delete bySq[m.to]; bySq[m.from] = el;
+  el.style.setProperty("--t", `${dur}ms`); put(el, m.from);
+  if (m.promotion) el.textContent = GLYPH.p + VS;
+  rookHop(m, true);
+  if (m.captured) {
+    const capSq = m.flags.includes("e") ? m.to[0] + m.from[1] : m.to;
+    const back = makePiece(capSq, m.captured, m.color === "w" ? "b" : "w");
+    back.style.opacity = 0; requestAnimationFrame(() => (back.style.opacity = 1));
+  }
+  drawPulse(ply());
+}
+
+// ---------- the heartbeat: win chance, drawn up to the current ply ----------
+const PX = (i) => 12 + i * (576 / (WP.length - 1)), PY = (v) => 10 + (1 - v) * 92;
+function drawPulse(n) {
+  const pts = WP.slice(0, n + 1).map((v, i) => `${PX(i).toFixed(1)},${PY(v).toFixed(1)}`).join(" ");
+  const last = WP[Math.min(n, WP.length - 1)];
+  const low = last < 0.25;
+  $("pulse").innerHTML = `
+    <defs><filter id="glow" x="-10%" y="-40%" width="120%" height="180%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    ${[0.25, 0.5, 0.75].map((v) => `<line x1="12" x2="588" y1="${PY(v)}" y2="${PY(v)}" stroke="#1b2c3a" stroke-dasharray="${v === 0.5 ? "4 4" : "0"}"/>`).join("")}
+    <polyline points="${WP.map((v, i) => `${PX(i)},${PY(v)}`).join(" ")}" fill="none" stroke="#1d3141" stroke-width="1.5"/>
+    <polyline points="${pts}" fill="none" stroke="${low ? "#ff7a6b" : "#36c2b4"}" stroke-width="2.4" stroke-linejoin="round" filter="url(#glow)"/>
+    <circle cx="${PX(n)}" cy="${PY(last)}" r="5" fill="${low ? "#ff7a6b" : "#36c2b4"}" filter="url(#glow)"/>`;
+  $("pulseVal").innerHTML = `מסע ${Math.ceil(n / 2) || 0} · <b style="color:${low ? "var(--coral)" : "var(--brand)"}">${Math.round(last * 100)}%</b>`;
+}
+
+// ---------- effects ----------
+const svgNS = "http://www.w3.org/2000/svg";
+fx.innerHTML = `<defs>
+  <filter id="beam" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <marker id="hd-a" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f5b547"/></marker>
+  <marker id="hd-c" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.4" markerHeight="3.4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a6b"/></marker>
+</defs><g id="fxg"></g>`;
+const fxg = () => fx.querySelector("#fxg");
+const clearFx = () => { fxg().innerHTML = ""; document.querySelectorAll(".pc.lit").forEach((e) => e.classList.remove("lit")); };
+function laser(from, to, strong, ms) {
+  const a = center(from), b = center(to), len = Math.hypot(b.x - a.x, b.y - a.y);
+  const l = document.createElementNS(svgNS, "line");
+  Object.entries({ x1: a.x, y1: a.y, x2: b.x - (b.x - a.x) / len * 26, y2: b.y - (b.y - a.y) / len * 26,
+    stroke: strong ? "#ff7a6b" : "#f5b547", "stroke-width": strong ? 16 : 7, "stroke-linecap": "round",
+    "stroke-opacity": strong ? 1 : .75, filter: "url(#beam)", "marker-end": `url(#hd-${strong ? "c" : "a"})` }).forEach(([k, v]) => l.setAttribute(k, v));
+  l.style.strokeDasharray = len; l.style.strokeDashoffset = len;
+  l.style.transition = `stroke-dashoffset ${ms}ms ease-out`;
+  fxg().appendChild(l);
+  requestAnimationFrame(() => requestAnimationFrame(() => (l.style.strokeDashoffset = 0)));
+}
+function ring(sq, delay) {
+  const { x, y } = center(sq);
+  const c = document.createElementNS(svgNS, "circle");
+  Object.entries({ cx: x, cy: y, r: 0, fill: "none", stroke: "#ff7a6b", "stroke-width": 6, filter: "url(#beam)" }).forEach(([k, v]) => c.setAttribute(k, v));
+  c.style.animation = RM ? "none" : `ring 1.6s ${delay}ms ease-out infinite`;
+  if (RM) c.setAttribute("r", 40);
+  fxg().appendChild(c);
+}
+function sparks(sq) {
+  const { x, y } = center(sq);
+  for (let i = 0; i < 18; i++) {
+    const s = document.createElementNS(svgNS, "circle"), ang = (i / 18) * Math.PI * 2, d = 90 + Math.random() * 60;
+    Object.entries({ cx: x, cy: y, r: 6, fill: i % 2 ? "#36c2b4" : "#7c6cf0" }).forEach(([k, v]) => s.setAttribute(k, v));
+    s.style.setProperty("--dx", `${Math.cos(ang) * d}px`); s.style.setProperty("--dy", `${Math.sin(ang) * d}px`);
+    s.style.transformBox = "fill-box"; s.style.animation = `spark .9s ease-out forwards`;
+    fxg().appendChild(s);
+  }
+}
+const lit = (sq) => bySq[sq]?.classList.add("lit");
+
+// ---------- scenes ----------
+let run = 0; // bumps on every jump, so an older scene stops mid-way
+const T = (ms) => (RM ? Math.min(ms, 60) : ms);
+const wait = (ms, token) => new Promise((res, rej) => setTimeout(() => (token === run ? res() : rej("cancelled")), T(ms)));
+function say(tag, title, body) { $("tag").textContent = tag; $("title").innerHTML = title; $("body").innerHTML = body; }
+function reset() {
+  clearFx(); $("dim").classList.remove("on"); $("vig").classList.remove("on"); $("board").classList.remove("freeze");
+  $("rewind").classList.remove("on"); $("over").classList.remove("on"); $("hot").hidden = true;
+}
+
+const SCENES = [
+  { name: "סוף המשחק", async run(t) {
+      reset(); setPly(SANS.length);
+      say("01 · סוף המשחק", "הפסד. אבל הוא הוכרע הרבה קודם.", `<p>נכנעת במסע 26. במקום לפתוח דוח, המאמן לוקח אותך לרגע אחד.</p>`);
+      await wait(300, t); $("over").classList.add("on"); await wait(2200, t); $("over").classList.remove("on"); await wait(500, t);
+  }},
+  { name: "הרצה לאחור", async run(t) {
+      reset(); if (ply() !== SANS.length) setPly(SANS.length);
+      say("02 · הרצה לאחור", "חוזרים אחורה…", `<p>הלוח מתגלגל אחורה מסע אחרי מסע. תסתכל על הדופק למעלה: הוא יורד ועולה, עד רגע אחד שבו הוא צונח.</p>`);
+      $("rewind").classList.add("on");
+      while (ply() > DECIDE) { backward(T(110)); await wait(140, t); }
+      $("rewind").classList.remove("on"); await wait(400, t);
+  }},
+  { name: "רגע ההכרעה", async run(t) {
+      reset(); if (ply() !== DECIDE) setPly(DECIDE);
+      $("vig").classList.add("on"); $("board").classList.add("freeze");
+      say("03 · רגע ההכרעה", `מסע 15. חמישים-חמישים.`, `<p>העמדה שקולה לגמרי: 50% לכל צד, ונשארו לך 52 שניות על השעון. זה לא לחץ זמן.</p><p class="muted">בעוד רגע תשחק ${san("15...Rac8")}. המהלך נראה טבעי: צריח לטור הפתוח.</p>`);
+      await wait(2600, t);
+  }},
+  { name: "ראיית רנטגן", async run(t) {
+      reset(); if (ply() !== DECIDE) setPly(DECIDE);
+      $("vig").classList.add("on"); $("board").classList.add("freeze");
+      forward(T(1100)); await wait(1300, t);
+      $("dim").classList.add("on");
+      say("04 · ראיית רנטגן", "כל מה שהיריב יכול לעשות עכשיו", `<p>הקרניים הצהובות הן כל הלקיחות והשחים שפתוחים ללבן אחרי ${san("Rac8")}. זה בדיוק מה שבודקים לפני כל מסע.</p>`);
+      for (const f of FORCING) { laser(f.from, f.to, false, T(420)); await wait(380, t); }
+      await wait(350, t);
+      laser(KILLER.from, KILLER.to, true, T(700)); lit("d5"); await wait(800, t);
+      FORKED.forEach((sq, i) => { ring(sq, i * 180); lit(sq); });
+      say("04 · ראיית רנטגן", `${san("Nxe7+")} תוקף שלושה כלים`, `<p>הפרש לוקח על e7 עם שח, ותוקף בבת אחת את המלך, את המלכה, <b>ואת הצריח שהרגע הזזת ל-c8</b>.</p><p class="muted">הדופק צנח מ-50% ל-4%.</p>`);
+      await wait(3000, t);
+  }},
+  { name: "שלוש הזדמנויות", async run(t) {
+      reset(); setPly(DECIDE + 1); $("dim").classList.add("on");
+      say("05 · שלוש הזדמנויות", "המזלג חיכה שלושה מסעים", `<p>היריב לא ראה אותו: ${san("16.c4")}, והדופק שלך קפץ בחזרה ל-47%.</p>`);
+      laser(KILLER.from, KILLER.to, true, T(500)); await wait(1200, t); clearFx();
+      forward(T(500)); await wait(1400, t); // 16.c4
+      forward(T(500)); await wait(500, t); laser(KILLER.from, KILLER.to, true, T(400)); // 16...b5
+      say("05 · שלוש הזדמנויות", "המזלג חיכה שלושה מסעים", `<p>היריב לא ראה אותו: ${san("16.c4")}. ואז ${san("16...b5")} השאיר אותו פתוח שוב.</p>`);
+      await wait(1500, t); clearFx();
+      forward(T(500)); await wait(900, t); // 17.Rxa5
+      forward(T(500)); await wait(500, t); laser(KILLER.from, KILLER.to, true, T(400)); // 17...bxc4
+      say("05 · שלוש הזדמנויות", "המזלג חיכה שלושה מסעים", `<p>היריב לא ראה אותו: ${san("16.c4")}. ואז ${san("16...b5")} ואחריו ${san("17...bxc4")} השאירו אותו פתוח שוב. בפעם השלישית הוא לא פספס.</p>`);
+      await wait(1400, t); clearFx();
+      forward(T(700)); FORKED.forEach((sq, i) => ring(sq === "c8" ? "c8" : sq, i * 150)); await wait(2400, t); // 18.Nxe7+
+  }},
+  { name: "תורך", async run(t) {
+      reset(); setPly(DECIDE + 1);
+      say("06 · תורך", "אתה היריב עכשיו. מצא את המסע.", `<p>שחקת ${san("15...Rac8")}. איזה מסע של הלבן מעניש אותו? לחץ על הכלי הלבן ואז על המשבצת.</p><p class="muted">זה האימון שחסר לך: לא למצוא ניצחון, אלא לראות מה היריב עושה אחרי המסע שלך.</p><div class="controls"><button class="btn ghost" data-act="show">הראה לי</button></div>`);
+      armBoard(t);
+  }},
+  { name: "האבחון", async run(t) {
+      reset(); setPly(DECIDE + 1);
+      say("07 · האבחון", "זה לא קרה פעם אחת.", `
+        <div class="diag"><div><b id="n1">0%</b><span>מההפסדים הוכרעו במסע אחד</span></div>
+        <div><b id="n2">0</b><span>מתוכם: התקפה כפולה שלא בדקת</span></div>
+        <div><b id="n3">0.0</b><span>שניות חשבת על המסע המכריע (הקצב הרגיל שלך: 2.9)</span></div></div>
+        <div class="dots" id="dots" aria-label="98 הפסדים שהוכרעו במסע אחד"></div>
+        <p class="muted" style="margin-top:10px">120 ההפסדים האחרונים שלך, נותחו ב-Stockfish. כל נקודה היא הפסד שהוכרע במסע אחד; האדומות הוכרעו בהתקפה כפולה.</p>`);
+      const dots = $("dots"); for (let i = 0; i < 98; i++) dots.appendChild(document.createElement("i"));
+      const count = async (id, to, dec, ms) => { const steps = 30; for (let s = 1; s <= steps; s++) { $(id).textContent = (to * s / steps).toFixed(dec) + (id === "n1" ? "%" : ""); await wait(ms / steps, t); } };
+      await count("n1", 82, 0, 900);
+      const hits = [3, 9, 14, 22, 27, 31, 38, 44, 49, 53, 58, 64, 70, 77, 83, 88, 94];
+      for (let i = 0; i < hits.length; i++) { dots.children[hits[i]].classList.add("hit"); $("n2").textContent = i + 1; await wait(90, t); }
+      await count("n3", 5.2, 1, 700);
+  }},
+];
+
+// board clicks for "your turn"
+function armBoard(t) {
+  const hot = $("hot"); hot.innerHTML = ""; hot.hidden = false; let sel = null;
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const file = FLIP ? 7 - c : c, rank = FLIP ? r + 1 : 8 - r, sq = "abcdefgh"[file] + rank;
+    const b = document.createElement("button"); b.setAttribute("aria-label", sq); b.dataset.sq = sq;
+    b.onclick = () => {
+      const p = chess.get(sq);
+      if (!sel) { if (p && p.color === "w") { sel = sq; b.classList.add("sel"); } return; }
+      hot.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel"));
+      if (sel === KILLER.from && sq === KILLER.to) return solved(t);
+      if (p && p.color === "w") { sel = sq; b.classList.add("sel"); return; }
+      sel = null;
+      $("body").querySelector("p").innerHTML = `לא זה. חפש לקיחה שנותנת שח ותוקפת יותר מכלי אחד. ${""}`;
+    };
+    hot.appendChild(b);
+  }
+}
+async function solved(t) {
+  $("hot").hidden = true; forward(T(600)); await wait(650, t);
+  sparks("e7"); FORKED.forEach((sq, i) => ring(sq, i * 150));
+  say("06 · תורך", "בדיוק.", `<p>${san("Nxe7+")}: שח, ומזלג על המלכה והצריח. אם היית מריץ את הבדיקה הזו לפני ${san("Rac8")}, המשחק הזה היה נשאר שקול.</p>`);
+  await wait(2200, t); goTo(6, true);
+}
+
+let current = 0;
+function renderChips() {
+  $("chips").innerHTML = SCENES.map((s, i) => `<button data-i="${i}" ${i === current ? 'aria-current="step"' : ""}>${i + 1}. ${s.name}</button>`).join("");
+}
+async function goTo(i, chain) {
+  current = i; renderChips(); const t = ++run;
+  try {
+    await SCENES[i].run(t);
+    if (chain && SCENES[i].name !== "תורך" && i < SCENES.length - 1) goTo(i + 1, true);
+  } catch (e) { if (e !== "cancelled") throw e; }
+}
+$("chips").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) goTo(+b.dataset.i, false); });
+$("body").addEventListener("click", (e) => { if (e.target.closest("[data-act=show]")) solved(run); });
+$("play").onclick = () => goTo(0, true);
+$("next").onclick = () => goTo(Math.min(current + 1, SCENES.length - 1), false);
+
+setPly(DECIDE + 1); renderChips();
+// A still frame that already tells the story: the fork, lit.
+$("dim").classList.add("on"); laser(KILLER.from, KILLER.to, true, 1); FORKED.forEach((sq, i) => { ring(sq, i * 180); lit(sq); }); lit("d5");
+say("קונספט", "המזלג שחיכה שלושה מסעים", `<p>לחץ "הפעל מההתחלה" כדי לראות איך המאמן מציג הפסד: הרצה לאחור, רגע ההכרעה, ראיית רנטגן, ותורך לנסות.</p>`);
+})();
+</script>

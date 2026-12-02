@@ -1,0 +1,590 @@
+<title>דמות המאמן של ChessCoach</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Secular+One&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: one row of expression chips that drives every character at once, two families of three, then the chosen one on a board. */
+/* A deliberately single, dark look: the coach's own world, as in the extension. */
+:root{
+  color-scheme:dark;
+  --bg:#070d14; --surface:#0f1a24; --surface-2:#15232f; --line:#22384a; --text:#eef4f7; --muted:#8fa6b5;
+  --brand:#36c2b4; --violet:#7c6cf0; --coral:#ff7a6b; --amber:#f5b547;
+  --light-sq:#c9d4db; --dark-sq:#5b7183;
+  --display:"Secular One","Assistant",system-ui,sans-serif;
+  --body:"Assistant","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 30% -10%,#12233a 0%,var(--bg) 60%) fixed,var(--bg);color:var(--text);font:16px/1.6 var(--body)}
+.page{max-width:1120px;margin:0 auto;padding-block:32px 64px;padding-inline:16px;display:grid;gap:36px}
+.eyebrow{font:600 13px/1 var(--body);letter-spacing:.08em;color:var(--brand)}
+h1{font:400 clamp(30px,5vw,48px)/1.1 var(--display);margin:10px 0 8px;text-wrap:balance}
+h2{font:400 24px/1.2 var(--display);margin:0;text-wrap:balance}
+.lede{color:var(--muted);max-width:62ch;margin:0}
+.muted{color:var(--muted)}
+bdi.san{font:600 .92em var(--mono);color:var(--amber)}
+
+/* expression bar */
+.exprs{display:grid;gap:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:grid;gap:2px;text-align:start;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:12px;padding:8px 12px;cursor:pointer;font:600 15px/1.2 var(--body)}
+.chip small{font-weight:400;font-size:12px;color:var(--muted)}
+.chip[aria-pressed="true"]{border-color:var(--brand);background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--brand)}
+.chip:focus-visible,.btn:focus-visible,.ghost:focus-visible,.pick:focus-visible,.sq:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.story{border-style:dashed}
+
+/* families */
+.family{display:grid;gap:14px}
+.family-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media (max-width:860px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:540px){.cards{grid-template-columns:1fr}}
+.char{position:relative;display:grid;gap:10px;align-content:start;background:linear-gradient(180deg,var(--surface),#0b141c);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
+.char.selected{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand),0 12px 40px -18px rgba(54,194,180,.6)}
+.char .stagebox{display:grid;place-items:center;background:radial-gradient(closest-side,#18304a,transparent);border-radius:12px;aspect-ratio:4/3}
+.char svg.av{width:min(170px,70%);height:auto;overflow:visible}
+.char h3{margin:0;font:400 22px/1.1 var(--display)}
+.char .tagline{margin:0;color:var(--muted);font-size:14px}
+.char ul{margin:0;padding-inline-start:18px;font-size:14px;display:grid;gap:2px}
+.char li.plus::marker{content:"+ ";color:var(--brand)}
+.char li.minus::marker{content:"– ";color:var(--coral)}
+.badge{position:absolute;top:12px;inset-inline-start:12px;font:700 11px/1 var(--body);letter-spacing:.05em;color:#06231f;background:var(--brand);border-radius:99px;padding:5px 8px}
+.pick{justify-self:start;font:700 14px/1 var(--body);border:1px solid var(--line);background:var(--surface-2);color:var(--text);border-radius:10px;padding:9px 14px;cursor:pointer}
+.char.selected .pick{background:var(--brand);color:#06231f;border-color:var(--brand)}
+
+/* the mock on the board */
+.mock{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:24px;align-items:start;direction:ltr}
+@media (max-width:820px){.mock{grid-template-columns:1fr}}
+.boardwrap{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.board{position:relative;display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;container-type:inline-size}
+.sq{position:relative;border:0;padding:0;display:grid;place-items:center;cursor:pointer;font:10cqw/1 "Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",serif}
+.sq.l{background:var(--light-sq)}.sq.d{background:var(--dark-sq)}
+.sq.w{color:#fbfbf8;text-shadow:0 0 1px #111,0 0 1px #111,0 1px 1px #111}
+.sq.b{color:#10151a}
+.sq.target::after{content:"";position:absolute;inset:6%;border:3px solid var(--amber);border-radius:50%;animation:ring 1.6s ease-in-out infinite}
+@keyframes ring{50%{transform:scale(.88);opacity:.6}}
+.rays{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.rays path{fill:none;stroke-linecap:round;stroke-width:.14;filter:drop-shadow(0 0 .08px #000)}
+.coach{direction:rtl;display:grid;gap:14px;background:#0b141d;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 20px 50px -20px rgba(0,0,0,.8)}
+.coach-head{display:flex;align-items:flex-end;gap:12px}
+.coach-head svg.av{width:96px;height:auto;flex:none;overflow:visible}
+.bubble{position:relative;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0;flex:1}
+.bubble::before{content:"";position:absolute;bottom:14px;inset-inline-start:-7px;width:12px;height:12px;background:var(--surface-2);border-inline-start:1px solid var(--line);border-bottom:1px solid var(--line);transform:rotate(45deg)}
+.bubble .tag{font:700 12px/1 var(--mono);letter-spacing:.06em;color:var(--brand)}
+.bubble p{margin:6px 0 0;font-size:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{font:700 14px/1 var(--body);border:0;border-radius:10px;padding:10px 14px;cursor:pointer;color:#06231f;background:linear-gradient(135deg,var(--brand),var(--violet))}
+.ghost{font:600 14px/1 var(--body);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;color:var(--text);background:var(--surface)}
+.dots{display:flex;gap:5px}.dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--brand)}
+.note{font-size:14px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px;margin:0}
+
+/* the characters' moving parts */
+svg.av .eye,svg.av .pupil,svg.av .rig,svg.av .fx *{transform-box:fill-box;transform-origin:center}
+svg.av .eye{transition:transform .09s}
+svg.av.blink .eye.can-blink{transform:scaleY(.08)}
+svg.av .pupil{transition:transform .35s cubic-bezier(.3,.7,.2,1)}
+.rig.breathe{animation:breathe 3.2s ease-in-out infinite}
+.rig.float{animation:float 3.6s ease-in-out infinite}
+.rig.bounce{animation:bounce .9s cubic-bezier(.3,.7,.3,1) infinite}
+.rig.jump{animation:jump 1s cubic-bezier(.3,.7,.3,1) infinite;transform-origin:50% 100%}
+.rig.slow{animation:breathe 5.5s ease-in-out infinite}
+.rig.startle{animation:startle .5s cubic-bezier(.2,.9,.3,1.4) 1}
+@keyframes breathe{50%{transform:translateY(-1.6px) scale(1.01)}}
+@keyframes float{50%{transform:translateY(-4px)}}
+@keyframes bounce{40%{transform:translateY(-7px)}70%{transform:translateY(0)}}
+@keyframes jump{0%,100%{transform:translateY(0) scale(1,1)}20%{transform:translateY(0) scale(1.06,.92)}50%{transform:translateY(-10px) scale(.96,1.05)}}
+@keyframes startle{0%{transform:scale(.94)}60%{transform:scale(1.05) translateY(-3px)}}
+.fx .pop{animation:pop 1.4s ease-in-out infinite}
+.fx .pop:nth-child(2){animation-delay:.2s}.fx .pop:nth-child(3){animation-delay:.4s}
+@keyframes pop{0%,100%{opacity:.25;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
+.fx .floaty{animation:floaty 2.2s ease-in-out infinite}
+@keyframes floaty{0%{opacity:0;transform:translateY(6px) scale(.8)}30%{opacity:1}100%{opacity:0;transform:translateY(-10px) scale(1)}}
+.fx .twinkle{animation:twinkle 1.2s ease-in-out infinite}
+.fx .twinkle:nth-child(2){animation-delay:.4s}.fx .twinkle:nth-child(3){animation-delay:.8s}
+@keyframes twinkle{0%,100%{opacity:.2;transform:scale(.5) rotate(0)}50%{opacity:1;transform:scale(1.1) rotate(25deg)}}
+.fx .fall{animation:fall 1.8s linear infinite}
+@keyframes fall{0%{opacity:0;transform:translateY(-10px) rotate(0)}15%{opacity:1}100%{opacity:0;transform:translateY(40px) rotate(220deg)}}
+.fxback .ring{animation:breathring 5.5s ease-in-out infinite}
+@keyframes breathring{0%,100%{opacity:.15;transform:scale(.86)}50%{opacity:.5;transform:scale(1.02)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+
+<main class="page" dir="rtl">
+  <header>
+    <div class="eyebrow">CHESSCOACH · דמות המאמן</div>
+    <h1>מי יהיה המאמן שלך?</h1>
+    <p class="lede">שש דמויות: שלושה פרשים שיוצאים מהלוגו, ושלושה פרצופים. כל דמות מצוירת בקוד, עם עיניים, גבות ופה שזזים. הזז את העכבר והן יסתכלו עליו, ולחץ על הבעה כדי לראות את כולן מגיבות יחד.</p>
+  </header>
+
+  <section class="exprs" aria-label="הבעות">
+    <h2>הבעות לפי מה שקורה</h2>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <section class="family" aria-labelledby="fam-knight">
+    <div class="family-head"><h2 id="fam-knight">פרש</h2><span class="muted">ממשיך את הלוגו ♞ ומזוהה מיד עם שחמט</span></div>
+    <div class="cards" id="knights"></div>
+  </section>
+
+  <section class="family" aria-labelledby="fam-face">
+    <div class="family-head"><h2 id="fam-face">פרצוף</h2><span class="muted">דמות שאינה כלי שחמט</span></div>
+    <div class="cards" id="faces"></div>
+  </section>
+
+  <section class="family" aria-labelledby="fam-mock">
+    <div class="family-head"><h2 id="fam-mock">ככה זה ייראה ליד הלוח</h2><span class="muted">לחץ על משבצת והמאמן יסתכל עליה</span></div>
+    <div class="mock">
+      <div class="boardwrap">
+        <div class="board" id="board" role="grid" aria-label="לוח לדוגמה"></div>
+        <svg class="rays" id="rays" viewBox="0 0 8 8" aria-hidden="true"></svg>
+      </div>
+      <div class="coach">
+        <div class="coach-head">
+          <div id="mockAvatar"></div>
+          <div class="bubble"><span class="tag" id="mockTag"></span><p id="mockText"></p></div>
+        </div>
+        <div class="row">
+          <button class="btn" id="next" type="button">הבא</button>
+          <button class="ghost" id="prev" type="button">הקודם</button>
+          <div class="dots" id="dots"></div>
+        </div>
+        <p class="note">כל דמות היא SVG של כמה קילובייטים בתוך התוסף: בלי תמונות, בלי ספריות ובלי עלות. ההבעות עוברות בצורה חלקה, ומי שביקש פחות תנועה במערכת מקבל דמות שקטה.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let uidCounter = 0;
+
+  // ---------- expressions ----------
+  const EXPR = {
+    idle:      { label: "רגיל",   when: "הכרטיס פתוח",          eye: "open",  brow: "neutral", mouth: "smile", blush: .25, rig: "breathe" },
+    thinking:  { label: "חושב",   when: "בזמן הניתוח",          eye: "open",  brow: "raise1",  mouth: "hmm",   blush: 0,   rig: "breathe", fx: "dots", look: [-.75, -.8] },
+    happy:     { label: "שמח",    when: "אחרי ניצחון",          eye: "happy", brow: "happy",   mouth: "grin",  blush: .8,  rig: "bounce",  fx: "confetti" },
+    gentle:    { label: "מבין",   when: "אחרי הפסד",            eye: "soft",  brow: "worried", mouth: "soft",  blush: .45, rig: "breathe", fx: "heart", look: [0, .35] },
+    calm:      { label: "רגוע",   when: "אחרי רצף הפסדים",      eye: "closed",brow: "calm",    mouth: "calm",  blush: .35, rig: "slow",    fx: "ring" },
+    surprised: { label: "מופתע",  when: "ברגע המכריע",          eye: "wide",  brow: "up",      mouth: "o",     blush: 0,   rig: "startle", fx: "bang" },
+    cheer:     { label: "מריע",   when: "כשמצאת את המסע",       eye: "happy", brow: "happy",   mouth: "open",  blush: .9,  rig: "jump",    fx: "sparkles" },
+  };
+
+  // [inner, outer] vertical offsets of each brow end; negative is up.
+  function browOffsets(kind, side) {
+    switch (kind) {
+      case "happy": return [-2, -2];
+      case "worried": return [-5, 1.5];
+      case "up": return [-6, -6];
+      case "calm": return [-1, -1];
+      case "raise1": return side === "l" ? [-6, -6] : [0, 1];
+      default: return [0, 0];
+    }
+  }
+
+  // ---------- the characters ----------
+  // Each draws its body in a 120x120 box and says where its face goes.
+  const horseHead = (g, o) => `
+    <path d="M36 36 L${o.earTip ? 26 : 30} ${o.earTip ? 6 : 10} Q44 14 50 28 Z" fill="${g.dark}"/>
+    <path d="M84 36 L${o.earTip ? 94 : 90} ${o.earTip ? 6 : 10} Q76 14 70 28 Z" fill="${g.dark}"/>
+    <path d="M38 32 L34 17 Q42 20 46 28 Z" fill="${g.inner}"/>
+    <path d="M82 32 L86 17 Q78 20 74 28 Z" fill="${g.inner}"/>
+    <ellipse cx="60" cy="58" rx="36" ry="34" fill="url(#${g.id})"/>
+    <ellipse cx="60" cy="87" rx="26" ry="18" fill="${g.muzzle}"/>
+    <ellipse cx="51" cy="82" rx="2.6" ry="3.4" fill="${g.nostril}"/>
+    <ellipse cx="69" cy="82" rx="2.6" ry="3.4" fill="${g.nostril}"/>`;
+
+  const CHARS = [
+    {
+      id: "pirshi", family: "knight", name: "פרשי", tagline: "חמוד ועגול, יוצא ישר מהלוגו", recommended: true,
+      plus: ["ממשיך את הזהות שכבר יש לתוסף", "רך מספיק לרגעים קשים"], minus: ["הכי \"צפוי\" מבין השישה"],
+      grad: ["#3fd0c1", "#7c6cf0"], ink: "#16243a",
+      eyes: { l: [45, 56], r: [75, 56], r0: 9.5 }, mouth: [60, 95, 14], cheeks: [[31, 70], [89, 70]],
+      body: (g) => horseHead({ ...g, dark: "#5f53c9", inner: "#a99ff7", muzzle: "#dff6f3", nostril: "#2a4a55" }, {}) + `
+        <path d="M47 29 Q50 13 58 22 Q62 8 69 21 Q74 14 74 28 Q66 32 60 31 Q53 31 47 29Z" fill="#5f53c9"/>
+        <rect x="34" y="104" width="52" height="12" rx="6" fill="#5f53c9"/>`,
+    },
+    {
+      id: "captain", family: "knight", name: "קפטן", tagline: "מאמן ספורטיבי עם משרוקית",
+      plus: ["אנרגטי, דוחף קדימה", "המשרוקית נותנת \"רגע של אימון\""], minus: ["אחרי הפסד עלול להרגיש לוחץ"],
+      grad: ["#2fd3a8", "#178a8f"], ink: "#0f2430", browBias: [1.5, -1],
+      eyes: { l: [45, 58], r: [75, 58], r0: 8.5 }, mouth: [60, 95, 15], cheeks: [[31, 72], [89, 72]],
+      body: (g) => horseHead({ ...g, dark: "#13706f", inner: "#7fe3cf", muzzle: "#e6fbf4", nostril: "#1d4a48" }, { earTip: true }) + `
+        <path d="M46 30 L50 14 L56 26 L60 10 L65 26 L71 14 L74 30 Q60 34 46 30Z" fill="#0f3f4a"/>
+        <clipPath id="${g.uid}-head"><ellipse cx="60" cy="58" rx="36" ry="34"/></clipPath>
+        <g clip-path="url(#${g.uid}-head)"><rect x="20" y="34" width="80" height="9" fill="#f5b547"/><rect x="20" y="37.5" width="80" height="2" fill="#fff6dc"/></g>
+        <rect x="34" y="104" width="52" height="12" rx="6" fill="#0f3f4a"/>
+        <path d="M44 104 Q60 116 76 104" stroke="#f5b547" stroke-width="1.6" fill="none"/>
+        <g transform="translate(70 104)"><rect x="0" y="0" width="13" height="8" rx="3" fill="#f5b547"/><circle cx="4" cy="4" r="1.8" fill="#7a5410"/></g>`,
+    },
+    {
+      id: "professor", family: "knight", name: "פרופסור", tagline: "פרש חכם עם משקפיים וגבות עבותות",
+      plus: ["רגוע ונותן ביטחון", "מתאים להסברים של \"התוכנית\""], minus: ["פחות שובב, פחות \"חמוד\""],
+      grad: ["#9b8cff", "#4b3fb0"], ink: "#1b1640", browInk: "#eef1f6", browW: 5,
+      eyes: { l: [45, 57], r: [75, 57], r0: 8.5 }, mouth: [60, 95, 13], cheeks: [[31, 71], [89, 71]],
+      body: (g) => horseHead({ ...g, dark: "#3b3194", inner: "#c3baff", muzzle: "#ece9ff", nostril: "#3b3466" }, {}) + `
+        <path d="M44 30 Q46 10 60 18 Q74 10 76 30 Q70 26 64 30 Q60 24 56 30 Q50 26 44 30Z" fill="#e8ecf2"/>
+        <path d="M52 104 Q60 114 68 104 Q64 108 60 107 Q56 108 52 104Z" fill="#e8ecf2"/>
+        <rect x="34" y="104" width="52" height="12" rx="6" fill="#3b3194"/>`,
+      over: () => `<g fill="none" stroke="#f5b547" stroke-width="2.2"><circle cx="45" cy="57" r="13"/><circle cx="75" cy="57" r="13"/><path d="M58 55 Q60 52 62 55"/><path d="M32 54 L25 51"/><path d="M88 54 L95 51"/></g>`,
+    },
+    {
+      id: "nova", family: "face", name: "נובה", tagline: "כדור אור רך שמרחף ליד הלוח",
+      plus: ["מרגיש כמו AI חמים, לא כמו רובוט", "הכי פשוט לזהות בגודל קטן"], minus: ["לא קשור לשחמט במבט ראשון"],
+      grad: ["#46d8c8", "#7c6cf0"], ink: "#15233a", rigBase: "float",
+      eyes: { l: [46, 58], r: [74, 58], r0: 10 }, mouth: [60, 78, 16], cheeks: [[33, 70], [87, 70]],
+      body: (g) => `
+        <ellipse cx="60" cy="114" rx="24" ry="3.5" fill="#000" opacity=".35"/>
+        <circle cx="60" cy="62" r="42" fill="url(#${g.id})"/>
+        <ellipse cx="44" cy="38" rx="14" ry="8" fill="#fff" opacity=".28" transform="rotate(-25 44 38)"/>
+        <path d="M60 4 L62.5 11 L69.5 13.5 L62.5 16 L60 23 L57.5 16 L50.5 13.5 L57.5 11Z" fill="#f5b547"/>`,
+    },
+    {
+      id: "robo", family: "face", name: "רובו", tagline: "רובוט מאמן עם עיני LED",
+      plus: ["אומר \"AI\" בלי מילים", "עיניים זוהרות שבולטות על רקע כהה"], minus: ["קצת קר רגשית אחרי הפסד"],
+      grad: ["#1d3346", "#14263a"], ink: "#5ff0dd", style: "led", browW: 2.4, browGap: .7,
+      eyes: { l: [47, 55], r: [73, 55], r0: 9 }, mouth: [60, 75, 18], cheeks: [[35, 70], [85, 70]], cheekColor: "#ff7aa8",
+      body: (g) => `
+        <line x1="60" y1="22" x2="60" y2="11" stroke="#7c6cf0" stroke-width="3"/>
+        <circle cx="60" cy="8" r="4.5" fill="#f5b547"/>
+        <rect x="11" y="48" width="9" height="22" rx="3" fill="#7c6cf0"/>
+        <rect x="100" y="48" width="9" height="22" rx="3" fill="#7c6cf0"/>
+        <rect x="18" y="22" width="84" height="76" rx="22" fill="url(#${g.id})" stroke="#36c2b4" stroke-width="2"/>
+        <rect x="26" y="31" width="68" height="56" rx="15" fill="#08121c"/>
+        <rect x="40" y="99" width="40" height="15" rx="6" fill="#7c6cf0"/>
+        <circle cx="60" cy="106.5" r="3" fill="#f5b547"/>`,
+    },
+    {
+      id: "gal", family: "face", name: "גל", tagline: "דמות אנושית עם כובע גרב וצעיף",
+      plus: ["הכי קרוב לחבר שמאמן אותך", "הכי הרבה מקום לרגש בפנים"], minus: ["הכי קרוב לסגנון המאמנים של chess.com"],
+      grad: ["#36c2b4", "#7c6cf0"], ink: "#3b2a20", browInk: "#4a3426", sclera: "#fff",
+      eyes: { l: [47, 72], r: [73, 72], r0: 6.5 }, mouth: [60, 88, 14], cheeks: [[37, 82], [83, 82]],
+      body: (g) => `
+        <circle cx="26" cy="70" r="7" fill="#e9b48c"/><circle cx="94" cy="70" r="7" fill="#e9b48c"/>
+        <circle cx="60" cy="68" r="34" fill="#f3c9a5"/>
+        <path d="M27 58 Q30 66 35 62 Q33 56 34 52Z" fill="#4a3426"/><path d="M93 58 Q90 66 85 62 Q87 56 86 52Z" fill="#4a3426"/>
+        <path d="M24 54 Q24 16 60 16 Q96 16 96 54 Z" fill="url(#${g.id})"/>
+        <rect x="21" y="44" width="78" height="13" rx="6.5" fill="#1f7f86"/>
+        <circle cx="60" cy="14" r="7.5" fill="#f5b547"/>
+        <text x="60" y="38" text-anchor="middle" font-size="15" fill="#fff" font-family="Segoe UI Symbol,DejaVu Sans,serif">♞</text>
+        <path d="M30 100 Q60 112 90 100 L92 110 Q60 122 28 110Z" fill="#36c2b4"/>
+        <path d="M76 106 L80 118 L86 116 L83 104Z" fill="#2aa597"/>`,
+    },
+  ];
+
+  // ---------- drawing a face ----------
+  function eyeSvg(c, e, side, uid) {
+    const [x, y] = c.eyes[side];
+    const led = c.style === "led";
+    const r = c.eyes.r0 * (e.eye === "wide" ? 1.15 : 1);
+    const ink = c.ink;
+    if (e.eye === "happy") {
+      return `<path d="M${x - r} ${y + 2} Q${x} ${y - r * 1.25} ${x + r} ${y + 2}" stroke="${ink}" stroke-width="${led ? 4 : 3.2}" fill="none" stroke-linecap="round"/>`;
+    }
+    if (e.eye === "closed") {
+      return `<path d="M${x - r} ${y - 1} Q${x} ${y + r * .9} ${x + r} ${y - 1}" stroke="${ink}" stroke-width="${led ? 4 : 3}" fill="none" stroke-linecap="round"/>`;
+    }
+    // open, soft (a heavier upper lid), wide
+    const lid = e.eye === "soft" ? .62 : 0; // share of the eye hidden by the lid
+    const clipId = `${uid}-${side}`;
+    const top = y - r - 1 + lid * 2 * r;
+    const clip = lid ? `<clipPath id="${clipId}"><rect x="${x - r - 2}" y="${top}" width="${2 * r + 4}" height="${2 * r + 4}"/></clipPath>` : "";
+    const clipAttr = lid ? ` clip-path="url(#${clipId})"` : "";
+    const lidLine = lid ? `<path d="M${x - r - .5} ${top + 1} Q${x} ${top - 1} ${x + r + .5} ${top + 1}" stroke="${ink}" stroke-width="2.4" fill="none" stroke-linecap="round"/>` : "";
+    if (led) {
+      const w = r * 1.35, h = r * 2 * (e.eye === "wide" ? 1.1 : 1);
+      return `${clip}<g class="eye can-blink"${clipAttr}><g class="pupil" data-r="${r * .35}"><rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${w / 2}" fill="${ink}" filter="url(#${uid}-glow)"/></g></g>${lidLine}`;
+    }
+    const pr = r * (e.eye === "wide" ? .48 : .58);
+    return `${clip}<g class="eye can-blink"${clipAttr}>
+      <circle cx="${x}" cy="${y}" r="${r}" fill="${c.sclera || "#fff"}"/>
+      <g class="pupil" data-r="${r - pr - .6}"><circle cx="${x}" cy="${y}" r="${pr}" fill="${ink}"/><circle cx="${x + pr * .38}" cy="${y - pr * .4}" r="${pr * .34}" fill="#fff"/></g>
+    </g>${lidLine}`;
+  }
+
+  function browSvg(c, e, side) {
+    const [x, y] = c.eyes[side];
+    const r = c.eyes.r0;
+    let [inner, outer] = browOffsets(e.brow, side);
+    if (c.browBias && e.brow === "neutral") { inner += c.browBias[0]; outer += c.browBias[1]; }
+    const by = y - r - 6 * (c.browGap || 1) - (e.eye === "wide" ? 2 : 0);
+    const xi = side === "l" ? x + r * .8 : x - r * .8;
+    const xo = side === "l" ? x - r * .8 : x + r * .8;
+    return `<path d="M${xo} ${by + outer} Q${x} ${by + Math.min(inner, outer) - 2.2} ${xi} ${by + inner}" stroke="${c.browInk || c.ink}" stroke-width="${c.browW || 3}" fill="none" stroke-linecap="round"/>`;
+  }
+
+  function mouthSvg(c, e) {
+    const [x, y, w] = c.mouth;
+    const ink = c.ink;
+    const led = c.style === "led";
+    const sw = led ? 3.2 : 2.6;
+    const line = (d) => `<path d="${d}" stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`;
+    switch (e.mouth) {
+      case "smile": return line(`M${x - w / 2} ${y} Q${x} ${y + w * .45} ${x + w / 2} ${y}`);
+      case "soft": return line(`M${x - w * .3} ${y + 1} Q${x} ${y + w * .22} ${x + w * .3} ${y + 1}`);
+      case "calm": return line(`M${x - w * .22} ${y + 1} Q${x} ${y + w * .16} ${x + w * .22} ${y + 1}`);
+      case "hmm": return line(`M${x - w * .32} ${y + 2} Q${x} ${y + 2} ${x + w * .36} ${y - 2}`);
+      case "o": return `<ellipse cx="${x}" cy="${y + 2}" rx="${w * .17}" ry="${w * .22}" fill="${ink}"/>`;
+      case "grin":
+      case "open": {
+        const k = e.mouth === "open" ? 1.15 : 1;
+        const hw = (w / 2) * k, d = w * .8 * k;
+        const fill = led ? ink : "#3a1626";
+        const tongue = led ? "" : `<ellipse cx="${x}" cy="${y + d * .62}" rx="${hw * .5}" ry="${d * .22}" fill="#ff7a6b"/>`;
+        const id = `m${++uidCounter}`;
+        return `<clipPath id="${id}"><path d="M${x - hw} ${y} Q${x} ${y + d * 1.25} ${x + hw} ${y} Z"/></clipPath>
+          <path d="M${x - hw} ${y} Q${x} ${y + d * 1.25} ${x + hw} ${y} Z" fill="${fill}" stroke="${ink}" stroke-width="1.6" stroke-linejoin="round"/>
+          <g clip-path="url(#${id})">${tongue}</g>`;
+      }
+    }
+    return "";
+  }
+
+  function fxSvg(e) {
+    switch (e.fx) {
+      case "dots": return `<circle class="pop" cx="92" cy="26" r="2.6" fill="#eef4f7"/><circle class="pop" cx="100" cy="17" r="3.6" fill="#eef4f7"/><circle class="pop" cx="111" cy="7" r="5" fill="#eef4f7"/>`;
+      case "heart": return `<path class="floaty" d="M100 26 C94 20 96 13 100 16 C104 13 106 20 100 26Z" fill="#ff7a6b"/>`;
+      case "bang": return `<text class="pop" x="104" y="28" font-size="24" font-weight="700" fill="#f5b547" font-family="Assistant,sans-serif">!</text>`;
+      case "sparkles": {
+        const star = (x, y, s, col) => `<path class="twinkle" d="M${x} ${y - s} L${x + s * .28} ${y - s * .28} L${x + s} ${y} L${x + s * .28} ${y + s * .28} L${x} ${y + s} L${x - s * .28} ${y + s * .28} L${x - s} ${y} L${x - s * .28} ${y - s * .28}Z" fill="${col}"/>`;
+        return star(14, 26, 7, "#f5b547") + star(106, 18, 8, "#36c2b4") + star(110, 56, 5, "#7c6cf0");
+      }
+      case "confetti": {
+        const cols = ["#f5b547", "#36c2b4", "#ff7a6b", "#7c6cf0"];
+        return [[16, 8, 0], [34, 2, .5], [86, 4, .2], [104, 10, .9], [64, 0, 1.2], [10, 30, 1.4]]
+          .map(([x, y, d], i) => `<rect class="fall" x="${x}" y="${y}" width="4" height="7" rx="1" fill="${cols[i % 4]}" style="animation-delay:${d}s"/>`).join("");
+      }
+    }
+    return "";
+  }
+
+  function render(c, exprName) {
+    const e = EXPR[exprName];
+    const uid = `a${++uidCounter}`;
+    const g = { id: `${uid}-grad`, uid };
+    const cheekCol = c.cheekColor || "#ff7a6b";
+    const cheeks = e.blush ? c.cheeks.map(([x, y]) => c.style === "led"
+      ? `<rect x="${x - 5}" y="${y - 2}" width="10" height="4" rx="2" fill="${cheekCol}" opacity="${e.blush * .8}"/>`
+      : `<ellipse cx="${x}" cy="${y}" rx="6" ry="3.6" fill="${cheekCol}" opacity="${e.blush * .5}"/>`).join("") : "";
+    const rigClass = e.rig === "breathe" && c.rigBase ? c.rigBase : e.rig;
+    return `<defs>
+        <linearGradient id="${g.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c.grad[0]}"/><stop offset="1" stop-color="${c.grad[1]}"/></linearGradient>
+        <filter id="${uid}-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <g class="fxback">${e.fx === "ring" ? `<circle class="ring" cx="60" cy="62" r="54" fill="none" stroke="#36c2b4" stroke-width="2"/>` : ""}</g>
+      <g class="rig ${rigClass}">
+        ${c.body(g)}
+        ${cheeks}
+        ${browSvg(c, e, "l")}${browSvg(c, e, "r")}
+        ${eyeSvg(c, e, "l", uid)}${eyeSvg(c, e, "r", uid)}
+        ${mouthSvg(c, e)}
+        ${c.over ? c.over(g) : ""}
+      </g>
+      <g class="fx">${fxSvg(e)}</g>`;
+  }
+
+  // ---------- a live avatar ----------
+  class Avatar {
+    constructor(mount, charId, exprName = "idle") {
+      this.svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      this.svg.setAttribute("viewBox", "0 0 120 120");
+      this.svg.setAttribute("class", "av");
+      this.svg.setAttribute("role", "img");
+      mount.append(this.svg);
+      this.lookAt = [0, 0];
+      this.set(charId, exprName);
+      if (!RM) this.blinkLoop();
+    }
+    set(charId, exprName) {
+      this.c = CHARS.find((c) => c.id === charId);
+      this.e = exprName;
+      this.svg.innerHTML = render(this.c, exprName);
+      this.svg.setAttribute("aria-label", `${this.c.name}, ${EXPR[exprName].label}`);
+      this.applyLook();
+    }
+    look(x, y) { this.lookAt = [x, y]; this.applyLook(); }
+    // Looks at a point on the page, from between its eyes.
+    lookAtPoint(px, py) {
+      const box = this.svg.getBoundingClientRect();
+      if (!box.width) return;
+      const s = box.width / 120;
+      const ex = box.left + ((this.c.eyes.l[0] + this.c.eyes.r[0]) / 2) * s;
+      const ey = box.top + this.c.eyes.l[1] * s;
+      const dx = px - ex, dy = py - ey, d = Math.hypot(dx, dy) || 1;
+      const m = Math.min(1, d / (box.width * 1.4));
+      this.look((dx / d) * m, (dy / d) * m);
+    }
+    applyLook() {
+      const fixed = EXPR[this.e].look;
+      const [x, y] = fixed || this.lookAt;
+      this.svg.querySelectorAll(".pupil").forEach((p) => {
+        const r = Number(p.dataset.r);
+        p.style.transform = `translate(${x * r}px, ${y * r}px)`;
+      });
+    }
+    blinkLoop() {
+      setTimeout(() => {
+        this.svg.classList.add("blink");
+        setTimeout(() => this.svg.classList.remove("blink"), 130);
+        this.blinkLoop();
+      }, 2200 + Math.random() * 3800);
+    }
+  }
+
+  // ---------- expression chips ----------
+  let current = "idle";
+  const chips = document.getElementById("chips");
+  Object.entries(EXPR).forEach(([key, e]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.dataset.expr = key;
+    b.setAttribute("aria-pressed", String(key === current));
+    b.innerHTML = `${e.label}<small>${e.when}</small>`;
+    b.addEventListener("click", () => { stopStory(); setAll(key); });
+    chips.append(b);
+  });
+  const storyBtn = document.createElement("button");
+  storyBtn.type = "button";
+  storyBtn.className = "chip story";
+  storyBtn.innerHTML = `▶ סיפור אחרי משחק<small>כל ההבעות ברצף</small>`;
+  storyBtn.addEventListener("click", () => (storyTimer ? stopStory() : startStory()));
+  chips.append(storyBtn);
+
+  const gallery = [];
+  function setAll(key) {
+    current = key;
+    chips.querySelectorAll("[data-expr]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.expr === key)));
+    gallery.forEach((a) => a.set(a.c.id, key));
+  }
+  let storyTimer = null;
+  const STORY = ["thinking", "gentle", "surprised", "cheer", "calm", "happy", "idle"];
+  function startStory() {
+    let i = 0;
+    storyBtn.innerHTML = `■ עצור<small>כל ההבעות ברצף</small>`;
+    const tick = () => { setAll(STORY[i % STORY.length]); i++; };
+    tick();
+    storyTimer = setInterval(tick, 1900);
+  }
+  function stopStory() {
+    clearInterval(storyTimer);
+    storyTimer = null;
+    storyBtn.innerHTML = `▶ סיפור אחרי משחק<small>כל ההבעות ברצף</small>`;
+  }
+
+  // ---------- the six cards ----------
+  let selected = "pirshi";
+  try { selected = localStorage.getItem("cc-avatar") || selected; } catch {}
+  if (!CHARS.some((c) => c.id === selected)) selected = "pirshi";
+
+  CHARS.forEach((c) => {
+    const card = document.createElement("article");
+    card.className = "char";
+    card.dataset.id = c.id;
+    card.innerHTML = `${c.recommended ? '<span class="badge">ההמלצה שלי</span>' : ""}
+      <div class="stagebox"></div>
+      <h3>${c.name}</h3>
+      <p class="tagline">${c.tagline}</p>
+      <ul>${c.plus.map((p) => `<li class="plus">${p}</li>`).join("")}${c.minus.map((p) => `<li class="minus">${p}</li>`).join("")}</ul>
+      <button class="pick" type="button">בחר את ${c.name}</button>`;
+    document.getElementById(c.family === "knight" ? "knights" : "faces").append(card);
+    gallery.push(new Avatar(card.querySelector(".stagebox"), c.id, current));
+    card.querySelector(".pick").addEventListener("click", () => choose(c.id));
+  });
+
+  function choose(id) {
+    selected = id;
+    try { localStorage.setItem("cc-avatar", id); } catch {}
+    document.querySelectorAll(".char").forEach((el) => {
+      const on = el.dataset.id === id;
+      el.classList.toggle("selected", on);
+      const c = CHARS.find((x) => x.id === el.dataset.id);
+      el.querySelector(".pick").textContent = on ? `${c.name} נבחר` : `בחר את ${c.name}`;
+    });
+    if (mockAvatar) { mockAvatar.set(id, SCENES[scene].expr); aimMock(); }
+  }
+
+  // Eyes follow the pointer across the page.
+  addEventListener("pointermove", (ev) => {
+    gallery.forEach((a) => a.lookAtPoint(ev.clientX, ev.clientY));
+  }, { passive: true });
+
+  // ---------- the board mock ----------
+  // 1. e4 e5 2. Nf3 d6 3. Nc3 c6 4. d4 Be7 5. Bc4 Qc7: the queen walks into a knight fork on d5.
+  const GLYPH = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+  const BEFORE = "rnb1k1nr/ppq1bppp/2pp4/4p3/2BPP3/2N2N2/PPP2PPP/R1BQK2R";
+  const AFTER = "rnb1k1nr/ppq1bppp/2pp4/3Np3/2BPP3/5N2/PPP2PPP/R1BQK2R";
+  const boardEl = document.getElementById("board");
+  const raysEl = document.getElementById("rays");
+  const files = "abcdefgh";
+  const center = (sq) => [files.indexOf(sq[0]) + .5, 8 - Number(sq[1]) + .5];
+  const prose = (s) => s.replace(/(\d+\.(?:\.\.)?\s?)?([KQRBN]?[a-h]?x?[a-h][1-8]\+?)(?![\w-])/g, '<bdi class="san">$&</bdi>');
+
+  function drawBoard(fen, target) {
+    boardEl.innerHTML = "";
+    fen.split("/").forEach((row, ri) => {
+      let fi = 0;
+      for (const ch of row) {
+        if (/\d/.test(ch)) { for (let k = 0; k < Number(ch); k++) addSq(ri, fi++, null, target); }
+        else addSq(ri, fi++, ch, target);
+      }
+    });
+  }
+  function addSq(ri, fi, piece, target) {
+    const name = files[fi] + (8 - ri);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `sq ${(ri + fi) % 2 ? "d" : "l"}${piece ? (piece === piece.toUpperCase() ? " w" : " b") : ""}${name === target ? " target" : ""}`;
+    b.dataset.sq = name;
+    b.setAttribute("aria-label", name);
+    b.textContent = piece ? GLYPH[piece] : "";
+    b.addEventListener("click", () => { lookSquare = name; aimMock(); });
+    boardEl.append(b);
+  }
+  function drawRays(rays) {
+    raysEl.innerHTML = `<defs><marker id="head" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="context-stroke"/></marker></defs>` +
+      rays.map(([a, b, col]) => {
+        const [x1, y1] = center(a), [x2, y2] = center(b);
+        const k = .32 / Math.hypot(x2 - x1, y2 - y1);
+        return `<path d="M${x1} ${y1} L${x2 - (x2 - x1) * k} ${y2 - (y2 - y1) * k}" stroke="${col}" marker-end="url(#head)"/>`;
+      }).join("");
+  }
+
+  const SCENES = [
+    { expr: "thinking", tag: "מנתח", text: "רגע, Stockfish עובר על כל מסע במשחק…", fen: BEFORE, rays: [], target: null },
+    { expr: "gentle", tag: "הפסד", text: "משחק קשה. זה קורה לכולם. רגע אחד שכדאי לקחת ממנו, וזהו.", fen: BEFORE, rays: [], target: null },
+    { expr: "surprised", tag: "הרגע המכריע", text: "כאן זה קרה. אחרי 5...Qc7 הפרש יכול לקפוץ ל-d5.", fen: BEFORE, rays: [["c3", "d5", "#ff7a6b"]], target: "d5" },
+    { expr: "cheer", tag: "מצאת!", text: "בדיוק. Nd5 תוקף גם את המלכה וגם את הרץ.", fen: AFTER, rays: [["d5", "c7", "#f5b547"], ["d5", "e7", "#f5b547"]], target: "c7" },
+    { expr: "calm", tag: "לזכור", text: "זה הכול להפעם. כמה דקות הפסקה לפני המשחק הבא עושות פלאים.", fen: AFTER, rays: [], target: null },
+  ];
+  let scene = 0;
+  let lookSquare = null;
+  const dotsEl = document.getElementById("dots");
+  const mockAvatar = new Avatar(document.getElementById("mockAvatar"), selected, SCENES[0].expr);
+
+  function aimMock() {
+    if (!lookSquare) return mockAvatar.look(0, 0);
+    const el = boardEl.querySelector(`[data-sq="${lookSquare}"]`);
+    const r = el.getBoundingClientRect();
+    mockAvatar.lookAtPoint(r.left + r.width / 2, r.top + r.height / 2);
+  }
+  function showScene(i) {
+    scene = (i + SCENES.length) % SCENES.length;
+    const s = SCENES[scene];
+    drawBoard(s.fen, s.target);
+    drawRays(s.rays);
+    lookSquare = s.target;
+    mockAvatar.set(selected, s.expr);
+    document.getElementById("mockTag").textContent = s.tag;
+    document.getElementById("mockText").innerHTML = prose(s.text);
+    dotsEl.innerHTML = SCENES.map((_, k) => `<i class="${k <= scene ? "on" : ""}"></i>`).join("");
+    aimMock();
+  }
+  document.getElementById("next").addEventListener("click", () => showScene(scene + 1));
+  document.getElementById("prev").addEventListener("click", () => showScene(scene - 1));
+  addEventListener("resize", aimMock);
+  addEventListener("scroll", aimMock, { passive: true });
+
+  choose(selected);
+  showScene(0);
+})();
+</script>

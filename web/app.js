@@ -1,0 +1,1504 @@
+// BlintChess, the web app: the player's chess.com games, a review of any of them, flash drills,
+// personal puzzles and the blind-spot profile. Served by the coach server, so the API is on this
+// origin. The server only finds finished games (it reads the public archive), so nothing here works
+// during a live game. Where you are lives in the URL: #/games, #/game/<id>, #/drills, #/puzzles, #/profile.
+
+const SERVER = "";
+const GAME_URL_RE = /chess\.com\/(?:analysis\/)?game\/(?:live\/|daily\/)?(\d{5,})/;
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+const reportEl = $("report");
+
+const I = globalThis.ChessCoachI18n;
+// Settings live in this browser (the name and the language); every read and write may fail (private mode).
+const store = {
+  get(key) { try { return localStorage.getItem(`blint.${key}`) || ""; } catch { return ""; } },
+  set(items) { for (const [k, v] of Object.entries(items)) { try { localStorage.setItem(`blint.${k}`, v); } catch { /* not kept */ } } },
+};
+let username = "";
+let lang = I.detect();
+const t = (key, vars) => I.t(lang, key, vars);
+let currentGameId = null;
+let busy = false;
+let picked = null;      // a game opened from the home list (not from the tab)
+let pickedPly = null;   // and the moment in it to open at (#/game/<id>/<ply>)
+let homeN = 25;         // how many games the home lists
+let homeTimer = null;
+let homeSpot = null;
+let pzFirst = null;     // a puzzle to open first (the home's spotlight)
+
+function show(html) {
+  const back = picked ? `<button class="back" type="button" data-home="back"><span class="arr">←</span> ${escapeHtml(t("home_back"))}</button>` : "";
+  statusEl.innerHTML = back + (html ? `<div class="card">${html}</div>` : "");
+}
+
+function showReport(url) {
+  show("");
+  reportEl.src = SERVER + url + (url.includes("?") ? "" : `?lang=${lang}`) + (pickedPly ? `#m${pickedPly}` : "");
+  reportEl.hidden = false;
+}
+
+// The review is part of the page, not a window inside it: it takes its content's full height (so the
+// page's own scroll is the only one) and its background is the app's, not its own.
+let reportSize = null;
+reportEl.addEventListener("load", () => {
+  reportSize?.disconnect();
+  let doc;
+  try { doc = reportEl.contentDocument; } catch { return; }
+  if (!doc?.documentElement) return;
+  doc.documentElement.classList.add("embedded");
+  const fit = () => { reportEl.style.height = `${doc.documentElement.scrollHeight}px`; };
+  reportSize = new ResizeObserver(fit);
+  reportSize.observe(doc.body);
+  fit();
+});
+
+function hideReport() {
+  reportEl.hidden = true;
+  reportEl.removeAttribute("src");
+}
+
+// A chess.com game link (or just its number) -> the game id.
+function gameIdFrom(text) {
+  const s = String(text || "").trim();
+  return s.match(GAME_URL_RE)?.[1] || (/^\d{5,20}$/.test(s) ? s : null);
+}
+
+async function refresh(force = false) {
+  if (busy) return;
+  const gameId = picked;
+  if (!force && gameId && gameId === currentGameId && !reportEl.hidden) return;
+  // The home is already up: a tab switch to a page without a game leaves it as it is.
+  if (!force && !gameId && currentGameId === null && statusEl.querySelector(".home, .welcome")) return;
+  currentGameId = gameId;
+  hideReport();
+
+  if (!username) return renderWelcome();
+  if (!gameId) return loadHome();
+  stopHome();
+
+  // Already reviewed? Show it right away.
+  try {
+    const r = await fetch(`${SERVER}/reviews/${gameId}?lang=${lang}`, { method: "HEAD" });
+    if (r.ok) return showReport(`/reviews/${gameId}?lang=${lang}`);
+  } catch {
+    return showServerDown();
+  }
+
+  if (gameId === picked) return analyze(gameId); // picked from the list: that click was the ask
+
+  show(`
+    <p>${escapeHtml(t("game_n", { id: gameId }))}</p>
+    <p class="muted">${escapeHtml(t("will_find"))}</p>
+    <button id="analyze" class="btn" type="button">${escapeHtml(t("analyse"))}</button>`);
+  $("analyze").addEventListener("click", () => analyze(gameId));
+}
+
+function showServerDown() {
+  show(`
+    <p class="error">${escapeHtml(t("server_down_title"))}</p>
+    <p class="muted">${escapeHtml(t("run_in_terminal"))}</p>
+    <code>.venv/Scripts/python -m coach.server</code>
+    <button id="retry" class="btn" type="button">${escapeHtml(t("retry"))}</button>`);
+  $("retry").addEventListener("click", () => { currentGameId = null; refresh(true); });
+}
+
+async function analyze(gameId) {
+  busy = true;
+  const started = Date.now();
+  show(`<div class="spinner" role="status" aria-label="${escapeHtml(t("analysing"))}"></div><p id="elapsed" class="muted">${escapeHtml(t("analysing_n", { n: 0 }))}</p>`);
+  const timer = setInterval(() => {
+    const el = $("elapsed");
+    if (el) el.textContent = t("analysing_n", { n: Math.round((Date.now() - started) / 1000) });
+  }, 1000);
+
+  try {
+    // The analysis runs in the background on the server; start it, then poll.
+    let r = await fetch(`${SERVER}/api/reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, game_id: gameId, lang }),
+    });
+    let body = await r.json();
+    while (r.ok && body.status === "running" && currentGameId === gameId) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      r = await fetch(`${SERVER}/api/reviews/${gameId}?lang=${lang}`);
+      body = await r.json();
+    }
+    if (currentGameId !== gameId) return; // the player went back; the server keeps analysing
+    if (r.ok && body.status === "ready") {
+      showReport(body.url || `/reviews/${gameId}`);
+    } else if (r.status === 404) {
+      show(`
+        <p class="error">${escapeHtml(t("not_found_title"))}</p>
+        <p class="muted">${escapeHtml(t("not_found_text"))}</p>
+        <button id="retry" class="btn" type="button">${escapeHtml(t("retry"))}</button>`);
+      $("retry").addEventListener("click", () => analyze(gameId));
+    } else {
+      show(`<p class="error">${escapeHtml(t("failed", { error: body.error || body.detail || r.statusText }))}</p>`);
+    }
+  } catch {
+    if (currentGameId === gameId) showServerDown();
+  } finally {
+    clearInterval(timer);
+    if (currentGameId === gameId) busy = false;
+  }
+}
+
+// ---------- home: the welcome, then the player's own games ----------
+// Listing is instant (the public archive); analysis takes seconds a game, so the server analyses them
+// in the background, newest first, and the home polls to watch them fill in. The costliest mistake of
+// the latest game sits on top as a puzzle: something to train within seconds of opening.
+
+function stopHome() { clearTimeout(homeTimer); homeTimer = null; }
+
+function renderWelcome(error = "") {
+  stopHome();
+  statusEl.innerHTML = `<div class="welcome">
+    <img class="wl-logo" src="icons/logo.png" alt="">
+    <h1>${escapeHtml(t("wl_title"))}</h1>
+    <p class="wl-sub">${escapeHtml(t("wl_sub"))}</p>
+    <form class="card wl-card focus" id="wlForm">
+        <label for="wlName">${escapeHtml(t("wl_label"))}</label>
+        <input id="wlName" dir="ltr" autocomplete="username" spellcheck="false" required placeholder="username">
+        <button class="btn wl-go" type="submit">${escapeHtml(t("wl_load"))}</button></form>
+    ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
+    <p class="wl-fine">${escapeHtml(t("wl_fine"))}</p></div>`;
+  $("wlName")?.focus();
+}
+
+async function chooseUser(name) {
+  name = String(name || "").trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9_-]{2,50}$/.test(name)) { return renderWelcome(t("wl_not_found")); }
+  statusEl.innerHTML = `<div class="welcome"><div class="spinner"></div><p class="muted">${escapeHtml(t("wl_loading"))}</p></div>`;
+  let r;
+  try { r = await fetch(`${SERVER}/api/games/${encodeURIComponent(name)}?n=${homeN}&lang=${lang}`); } catch { return showServerDown(); }
+  if (r.status === 404 || r.status === 400) { return renderWelcome(t("wl_not_found")); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return homeError(r.status, d);
+  username = name;
+  store.set({ username });
+  updatePuzzleBadge();
+  currentGameId = null;
+  go("#/today");
+}
+
+// The list could not load: chess.com not answering (502) gets its own words and a retry.
+function homeError(status, d) {
+  const text = status === 502 ? t("home_cc_down") : t("home_failed", { error: d.detail || status });
+  show(`<p class="error">${escapeHtml(text)}</p><button class="btn" type="button" data-home="retry">${escapeHtml(t("retry"))}</button>`);
+}
+
+async function loadHome() {
+  stopHome();
+  if (!statusEl.querySelector(".home")) statusEl.innerHTML = `<div class="home"><div class="spinner"></div></div>`;
+  let r, d;
+  try {
+    r = await fetch(`${SERVER}/api/games/${encodeURIComponent(username)}?n=${homeN}&lang=${lang}`);
+    d = await r.json().catch(() => ({}));
+  } catch { return showServerDown(); }
+  if (view !== "game" || picked || !reportEl.hidden || currentGameId) return; // the player moved on
+  if (d.detail === "excluded") { statusEl.innerHTML = excludedCard(); return; }
+  if (!r.ok) return homeError(r.status, d);
+  renderHome(d);
+}
+
+const relTime = (ts) => {
+  const rtf = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
+  const s = (ts * 1000 - Date.now()) / 1000;
+  if (s > -3600) return rtf.format(Math.round(s / 60), "minute");
+  if (s > -86400) return rtf.format(Math.round(s / 3600), "hour");
+  return rtf.format(Math.round(s / 86400), "day");
+};
+
+// A status icon from the family (a light tile with the gold curl); the word stays as its alt and title.
+const tile = (name, label, cls = "") => `<img class="ic ${cls}" src="icons/tiles/${name}.png" alt="${escapeHtml(label)}" title="${escapeHtml(label)}">`;
+const KINDS = ["bullet", "blitz", "rapid", "daily"];
+
+// Which game a position comes from: the result's tile, the opponent, when, and the move. Shown above
+// every board from the player's games, so a drill is a moment of their own game, not a random position.
+function gameLine(g, extra = "", tools = "") {
+  if (!g?.game_id) return "";
+  const move = String(g.move || "").replace(/\.+$/, "");
+  const who = g.opponent ? `<b class="rival">${escapeHtml(g.opponent)}</b>` : `<span>${escapeHtml(t("src_yours"))}</span>`;
+  const open = g.ply != null ? `<a class="src-open" href="#/game/${g.game_id}/${g.ply}" target="_blank" rel="noopener" hidden>${escapeHtml(t("src_open"))} →</a>` : "";
+  return `<p class="src"><span class="sp who">${g.outcome ? tile(`res-${g.outcome}`, t(`gm_${g.outcome}`), "xs") : ""}${who}</span>
+    <span class="sp when">${escapeHtml(relTime(g.end_time))}</span>
+    ${move ? `<span class="sp mv" title="${escapeHtml(t("src_move", { move }))}">${Sg.svg("pawn")}<b class="num">${escapeHtml(move)}</b></span>` : ""}
+    ${extra ? `<span class="sp">${escapeHtml(extra)}</span>` : ""}${tools}${open}</p>`;
+}
+
+// Once answered, the moment in the game is one click away (a new tab, so the round goes on here).
+const revealOpen = (root) => root.querySelector(".src-open")?.removeAttribute("hidden");
+
+// Before solving: what happened last time, or, the first time, that in the game itself it was missed.
+function memoryLine(item, kind) {
+  if (item.safe) return "";
+  const last = item.last;
+  let text;
+  if (!last) text = t(kind === "puzzle" ? "mem_first_pz" : "mem_first");
+  else if (!last.correct) text = t("mem_missed", { when: relTime(last.at) });
+  else text = kind === "puzzle" || !last.ms ? t("mem_solved", { when: relTime(last.at) }) : t("mem_spotted", { when: relTime(last.at), s: secs(last.ms) });
+  return `<p class="memo ${last ? (last.correct ? "was-right" : "was-wrong") : "first"}">${escapeHtml(text)}</p>`;
+}
+
+// The time control as an icon (bullet, blitz, rapid, daily) and its numbers ("1+1", "3", "10+5").
+function timeControlHtml(g) {
+  const kind = KINDS.includes(g.time_class) ? tile(g.time_class, t(`tc_${g.time_class}`), "sm") : "";
+  const m = /^(\d+)(?:\+(\d+))?$/.exec(g.time_control || "");
+  const nums = m ? `${+m[1] >= 60 ? String(+m[1] / 60) : `${m[1]}s`}${m[2] !== undefined ? `+${m[2]}` : ""}` : "";
+  return `<span class="tc">${kind}${escapeHtml(nums)}</span>`;
+}
+
+function gameRow(g) {
+  // Mistakes: the blunder icon when there was one, else the mistake icon, with the count; a clean game has its own.
+  let mistakes = "";
+  if (g.mistakes === 0) mistakes = tile("fill-clean", t("gm_clean"));
+  else if (g.mistakes) {
+    const words = g.mistakes === 1 ? t("gm_mistake") : t("gm_mistakes", { n: g.mistakes });
+    const label = g.blunders ? `${words} · ${t("gm_blunders", { n: g.blunders })}` : words;
+    mistakes = `<span class="cnt ${g.blunders ? "bad" : ""}" title="${escapeHtml(label)}">${tile(g.blunders ? "fill-blunder" : "fill-mistake", label)}<b class="num">${g.mistakes}</b></span>`;
+  }
+  const state = g.state === "pending" ? `<span class="st pending">${tile("analysing", t("gm_pending"), "spin")}</span>`
+    : `<span class="st">${mistakes}${g.state === "reviewed" ? tile("reviewed", t("gm_reviewed"), "sm") : ""}</span>`;
+  return `<li><button class="gm ${escapeHtml(g.outcome)}" type="button" data-game="${escapeHtml(g.id)}" aria-label="${escapeHtml(`${t(`gm_${g.outcome}`)} ${t("gm_vs", { name: g.opponent })}`)}">
+    ${tile(`res-${g.outcome}`, t(`gm_${g.outcome}`), `res ${g.outcome}`)}
+    <span class="who"><span class="nm"><b>${escapeHtml(t("gm_vs", { name: g.opponent }))}</b>${g.opponent_rating ? ` <span class="num muted">${escapeHtml(g.opponent_rating)}</span>` : ""}</span>
+      <small class="muted meta">${tile(g.color, t(`gm_played_${g.color}`), "xs")}${escapeHtml(relTime(g.end_time))} · ${timeControlHtml(g)}</small></span>
+    ${state}</button></li>`;
+}
+
+function renderHome(d) {
+  stopHome();
+  const b = d.build, running = b?.status === "running";
+  const games = d.games || [];
+  const pending = games.some((g) => g.state === "pending");
+  homeSpot = d.spotlight;
+  const spot = homeSpot;
+  const spotHtml = "";
+  const _unused = spot
+    ? `<section class="card focus spot">
+        ${spot.game ? gameLine(spot.game) : `<small class="muted">${escapeHtml(t("home_spot_from", { source: spot.source, move: String(spot.move_label || "").replace(/\.+$/, "") }))}</small>`}
+        <p class="spot-q">${escapeHtml(spot.prompt)}</p>
+        <div class="spot-row"><div class="pz-board spot-board" aria-hidden="true">${boardHtml(spot).replace(/<button type="button"([^>]*)>/g, "<i$1>").replace(/<\/button>/g, "</i>")}</div>
+          <button class="btn" type="button" data-home="spot">${escapeHtml(t("home_spot_go"))}</button></div></section>`
+    : running || pending
+      ? `<section class="card spot wait"><div class="spinner"></div><p class="muted">${escapeHtml(t("home_spot_wait"))}</p></section>` : "";
+  const progress = running ? (b.total ? t("home_analysing", { done: b.done, total: b.total }) : t("home_preparing")) : "";
+  const pct = running && b.total ? Math.round((b.done / b.total) * 100) : 0;
+  statusEl.innerHTML = `<div class="home">${spotHtml}
+    <div class="home-head"><h2>${Sg.svg("board")} ${escapeHtml(t("home_games"))}</h2>${progress ? `<span class="muted num">${escapeHtml(progress)}</span>` : ""}</div>
+    ${running && b.total ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}
+    ${games.length ? `<ul class="games">${games.map(gameRow).join("")}</ul>` : `<p class="muted">${escapeHtml(t("home_empty"))}</p>`}
+    ${games.length >= homeN && homeN < 50 ? `<button class="ghost more" type="button" data-home="more">${escapeHtml(t("home_more"))}</button>` : ""}
+    <form class="link-form" id="linkForm"><label for="gameLink">${escapeHtml(t("home_link_label"))}</label>
+      <div class="row"><input id="gameLink" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://www.chess.com/game/live/…">
+      <button class="ghost" type="submit">${escapeHtml(t("home_link_go"))}</button></div><p class="error" id="linkErr" hidden></p></form></div>`;
+  if (running) homeTimer = setTimeout(loadHome, 4000);
+}
+
+statusEl.addEventListener("click", (e) => {
+  const game = e.target.closest("[data-game]")?.dataset.game;
+  if (game) { stopHome(); return go(`#/game/${game}`); }
+  const act = e.target.closest("[data-home]")?.dataset.home;
+  if (act === "back") { busy = false; go("#/games"); }
+  if (act === "retry") { statusEl.innerHTML = ""; username ? loadHome() : renderWelcome(); }
+  if (act === "more") { homeN = 50; loadHome(); }
+  if (act === "spot" && homeSpot) { pzFirst = homeSpot; setView("puzzles"); }
+});
+statusEl.addEventListener("submit", (e) => {
+  if (e.target.id === "wlForm") { e.preventDefault(); chooseUser($("wlName").value); }
+  if (e.target.id === "linkForm") {
+    e.preventDefault();
+    const id = gameIdFrom($("gameLink").value);
+    if (id) return go(`#/game/${id}`);
+    $("linkErr").textContent = t("home_link_bad");
+    $("linkErr").hidden = false;
+  }
+});
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+}
+
+// The panel's own words, and its direction, in the chosen language.
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = I.rtl(lang) ? "rtl" : "ltr";
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
+  $("lang").innerHTML = I.languages().map((l) => `<option value="${l.code}">${escapeHtml(l.name)}</option>`).join("");
+  $("lang").value = lang;
+  $("settingsBtn").title = t("settings");
+  $("settingsBtn").setAttribute("aria-label", t("settings"));
+}
+
+// ---------- views: the game, the profile, puzzles ----------
+
+let view = "game";
+
+const ROUTES = { today: "#/today", game: "#/games", train: "#/train", flash: "#/drills", puzzles: "#/puzzles", profile: "#/progress" };
+const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
+
+// Where the URL says: a view, or one game (#/game/<id>).
+function route() {
+  const h = location.hash || "#/today";
+  const gm = h.match(/^#\/game\/(\d{5,20})(?:\/(\d{1,4}))?$/);
+  const game = gm?.[1] || null;
+  pickedPly = gm?.[2] || null;
+  let next = game ? "game" : h === "#/profile" ? "profile" : Object.keys(ROUTES).find((k) => ROUTES[k] === h) || "today";
+  if (!username) next = "game";  // the welcome is on the games page until there is a name
+  if (next === "train" && !run) return go("#/today");
+  if (game !== picked) { picked = game; currentGameId = undefined; }
+  showView(next);
+  if (next === "game") refresh(true);
+}
+
+function setView(next) {
+  go(ROUTES[next]);
+}
+
+function showView(next) {
+  view = next;
+  document.body.dataset.view = view;
+  $("today").hidden = view !== "today";
+  $("profile").hidden = view !== "profile";
+  $("puzzles").hidden = view !== "puzzles";
+  $("flash").hidden = view !== "flash";
+  $("runBar").hidden = view !== "train";
+  $("todayBtn").setAttribute("aria-pressed", String(view === "today" || view === "train"));
+  $("gameBtn").setAttribute("aria-pressed", String(view === "game"));
+  // focused practice (a pattern's flash drills, the puzzle list) belongs to Progress
+  $("profileBtn").setAttribute("aria-pressed", String(["profile", "flash", "puzzles"].includes(view)));
+  if (view !== "game") stopHome();
+  if (view !== "today") clearTimeout(todayTimer);
+  renderWho();
+  if (view === "today") loadToday();
+  if (view === "train") { runItem(); return; }
+  if (view === "profile") loadProfile();
+  if (view === "puzzles") loadPuzzles();
+  if (view === "flash") loadFlash();
+  else clearTimeout(fl?.timer);
+}
+
+// ---------- today: one session, one button ----------
+// The home. What is due (puzzles from your mistakes, flash positions) runs as one sequence with the
+// screens you know; a bar on top says how far you are, and every answer ends in Continue, not a menu.
+
+let run = null;        // {items, i, results}
+let todayTimer = null;
+const dayKey = () => new Date().toDateString();
+
+function noBoardButtons(html) {
+  return html.replace(/<button type="button"([^>]*)>/g, "<i$1>").replace(/<\/button>/g, "</i>");
+}
+
+async function loadToday() {
+  clearTimeout(todayTimer);
+  if (view !== "today") return;
+  const box = $("today");
+  let d;
+  try {
+    d = await (await fetch(`${SERVER}/api/today/${encodeURIComponent(username)}?lang=${lang}`)).json();
+  } catch {
+    box.innerHTML = `<div class="card"><p class="error">${escapeHtml(t("server_down_title"))}</p><code>.venv/Scripts/python -m coach.server</code></div>`;
+    return;
+  }
+  if (view !== "today") return;
+  if (d.detail === "excluded") { box.innerHTML = excludedCard(); return; }
+  const items = d.items || [], n = items.length;
+  const building = d.build?.status === "running" || d.flash_build?.status === "running";
+  const doneToday = store.get("runDay") === dayKey();
+  let main;
+  if (!n && (building || !d.games)) {
+    const b = d.build;
+    const prog = b?.total ? t("home_analysing", { done: b.done, total: b.total }) : "";
+    main = `<div class="today-wait"><div class="spinner"></div><h1>${escapeHtml(t(d.games ? "today_preparing" : "today_first"))}</h1>
+      ${prog ? `<p class="muted num">${escapeHtml(prog)}</p>` : ""}</div>`;
+  } else if (!n) {
+    main = `<h1>${escapeHtml(t("today_done_title"))}</h1><p class="today-sub">${escapeHtml(t("today_none"))}</p>`;
+  } else {
+    main = `<h1>${escapeHtml(t(doneToday ? "today_more_title" : "today_title"))}</h1>
+      <p class="today-sub">${escapeHtml(t("today_sub", { n, m: Math.max(1, Math.round(n * 0.7)) }))}</p>
+      <button class="btn today-go" type="button" data-today="start">${escapeHtml(t(doneToday ? "today_more" : "today_start"))}</button>`;
+  }
+  const s = d.spot;
+  const focus = s ? `<section class="card today-focus"><span class="eyebrow">${escapeHtml(t("today_focus"))}</span>
+      <b>${Sg.svg(Sg.category(s.category))}${escapeHtml(s.name)}</b>
+      <p class="muted">${escapeHtml(t("in_games", { n: s.games, g: d.window || d.games }))}</p>
+      <a class="today-link" href="#/progress">${escapeHtml(t("today_focus_more"))} →</a></section>` : "";
+  const m = d.moment;
+  const moment = m?.game ? `<a class="card today-moment" href="#/game/${m.game.game_id}/${m.game.ply}">
+      <div class="pz-board spot-board" aria-hidden="true">${noBoardButtons(boardHtml(m))}</div>
+      <div><span class="eyebrow">${escapeHtml(t("today_moment"))}</span>${gameLine(m.game).replace(/<a class="src-open"[\s\S]*?<\/a>/, "")}<p class="muted">${escapeHtml(m.prompt)}</p></div></a>` : "";
+  box.innerHTML = `<div class="today">${main}${focus}${moment}</div>`;
+  box.querySelector("[data-today=start]")?.addEventListener("click", () => {
+    run = { items, i: 0, results: [] };
+    go("#/train");
+  });
+  if (!n && building) todayTimer = setTimeout(loadToday, 3000);
+}
+
+function paintRunBar() {
+  const n = run.items.length, i = run.i;
+  const steps = run.items.map((_, k) => `<i class="${k < i ? "done" : k === i ? "now" : ""}"></i>`).join("");
+  $("runBar").innerHTML = `<div class="run-top">${i ? `<button class="linkish back-step" type="button" data-run="back">← ${escapeHtml(t("step_back"))}</button>` : `<span>${escapeHtml(t("today_label"))}</span>`}
+    <div class="run-steps" aria-hidden="true">${steps}</div>
+    <b class="num">${i + 1}/${n}</b>${timerBtn()}<button class="linkish" type="button" data-run="exit">${escapeHtml(t("today_exit"))}</button></div>`;
+}
+
+function runItem() {
+  const it = run.items[run.i];
+  paintRunBar();
+  $("puzzles").hidden = it.kind !== "puzzle";
+  $("flash").hidden = it.kind !== "drill";
+  if (it.kind === "puzzle") {
+    pz = { list: [it], i: 0, right: 0, data: { due: 0, total: 0, learned: 0 }, run: true };
+    renderPuzzle();
+  } else {
+    fl = { drills: [it], i: 0, right: 0, times: [], score: null, running: true, run: true,
+      tally: { threat: [0, 0], defend: [0, 0], transfer: [0, 0] }, log: [] };
+    renderDrill();
+  }
+  scrollTo({ top: 0 });
+}
+
+function runNext(correct) {
+  if (!run) return;
+  run.results.push({ kind: run.items[run.i].kind, correct: !!correct });
+  run.i += 1;
+  if (run.i < run.items.length) return runItem();
+  finishRun();
+}
+
+function finishRun() {
+  store.set({ runDay: dayKey() });
+  const n = run.results.length, right = run.results.filter((r) => r.correct).length;
+  run = null;
+  clearTimeout(fl?.timer);
+  $("runBar").hidden = true;
+  $("puzzles").hidden = $("flash").hidden = true;
+  $("today").hidden = false;
+  $("today").innerHTML = `<div class="today"><span id="doneFace" class="today-face"></span>
+    <h1>${escapeHtml(t("today_complete"))}</h1><p class="today-sub">${escapeHtml(t("today_score", { right, n }))}</p>
+    <div class="row today-next"><a class="btn" href="#/games">${escapeHtml(t("today_to_games"))}</a>
+      <a class="ghost" href="#/progress">${escapeHtml(t("today_to_progress"))}</a></div></div>`;
+  $("doneFace").append(new Av.Blint(96).set(right >= n / 2 ? "cheer" : "happy").el);
+  updatePuzzleBadge();
+}
+
+$("runBar").addEventListener("click", (e) => {
+  if (e.target.closest("[data-run=exit]")) { run = null; clearTimeout(fl?.timer); go("#/today"); }
+  if (e.target.closest("[data-run=back]") && run?.i > 0) { clearTimeout(fl?.timer); run.i -= 1; run.results.length = Math.min(run.results.length, run.i); runItem(); }
+});
+$("todayBtn").addEventListener("click", () => setView("today"));
+
+// ---------- dragging a piece: the rules decide where it may go ----------
+// Mouse, touch or pen. Pick up a piece of the side to move and its legal squares light up; drop it on one
+// and it is played (the same as tapping the piece, then the square); anywhere else and it goes back. A
+// press without moving stays a tap, so tapping keeps working. The legal moves come with each position.
+let dragQuietUntil = 0;  // the click that follows a drop is not a tap
+document.addEventListener("click", (e) => { if (performance.now() < dragQuietUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+function markTargets(board, attr, list) {
+  board?.querySelectorAll(".tgt").forEach((el) => el.classList.remove("tgt", "capt"));
+  for (const sq of list || []) {
+    const el = board?.querySelector(`[data-${attr}="${sq}"]`);
+    if (el) el.classList.add("tgt", ...(el.querySelector("img.pcs") ? ["capt"] : []));
+  }
+}
+
+function makeDraggable(root, { selector, attr, canPick, targets, onMove }) {
+  let d = null;
+  root.addEventListener("pointerdown", (e) => {
+    const cell = e.target.closest(selector);
+    if (!cell || e.button > 0) return;
+    const from = cell.dataset[attr];
+    const img = cell.querySelector("img.pcs");
+    if (!img || !canPick(from)) return;
+    d = { from, cell, img, x: e.clientX, y: e.clientY, moved: false, ghost: null, tg: targets(from), id: e.pointerId };
+  });
+  root.addEventListener("pointermove", (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+      d.moved = true;
+      const r = d.img.getBoundingClientRect();
+      d.w = r.width; d.h = r.height;
+      d.ghost = d.img.cloneNode();
+      d.ghost.className = `${d.img.className} drag-ghost`;
+      d.ghost.style.width = `${r.width * 1.12}px`;
+      d.ghost.style.height = `${r.height * 1.12}px`;
+      document.body.append(d.ghost);
+      d.img.style.opacity = ".25";
+      try { root.setPointerCapture(d.id); } catch { /* the move still works without capture */ }
+      markTargets(d.cell.parentElement, attr, d.tg || []);
+    }
+    d.ghost.style.transform = `translate(${e.clientX - d.w * 0.56}px, ${e.clientY - d.h * 0.62}px)`;
+  });
+  const end = (e, cancel = false) => {
+    if (!d || e.pointerId !== d.id) return;
+    const g = d;
+    d = null;
+    if (!g.moved) return;  // a tap: the click handler has it
+    g.ghost.remove();
+    g.img.style.opacity = "";
+    markTargets(g.cell.parentElement, attr, []);
+    dragQuietUntil = performance.now() + 250;
+    if (cancel) return;
+    const to = document.elementFromPoint(e.clientX, e.clientY)?.closest(selector)?.dataset[attr];
+    if (to && to !== g.from && (g.tg == null || g.tg.includes(to))) onMove(g.from, to);
+  };
+  root.addEventListener("pointerup", (e) => end(e));
+  root.addEventListener("pointercancel", (e) => end(e, true));
+}
+
+// ---------- personal puzzles: your own mistakes, until they stick ----------
+
+const GLYPH = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+const Av = globalThis.ChessCoachAvatar;
+const Sg = globalThis.ChessCoachSigils;
+const Pc = globalThis.ChessCoachPieces;  // BlintChess's own pieces
+Sg.fill();  // the tab and settings icons, each with the gold curl
+const blint = new Av.Blint(64);
+document.head.insertAdjacentHTML("beforeend", `<style>${Av.CSS}</style>`);
+let pz = null; // {list, i, right, tries, selected, solved, data}
+
+async function updatePuzzleBadge() {
+  if (!username) return;
+  fetch(`${SERVER}/api/gear/${encodeURIComponent(username)}?lang=${lang}`).then((r) => r.json())
+    .then((d) => blint.wear(d.gear.filter((g) => g.earned).map((g) => g.id))).catch(() => {});
+  try {
+    const r = await fetch(`${SERVER}/api/puzzles/${encodeURIComponent(username)}?lang=${lang}`);
+    const d = await r.json();
+    $("todayBtn").querySelector(".n")?.remove();
+    if (d.due) $("todayBtn").insertAdjacentHTML("beforeend", `<span class="n">${d.due}</span>`);
+  } catch { /* server off: the plain label stays */ }
+}
+
+async function loadPuzzles() {
+  const box = $("puzzles");
+  if (!username) { box.innerHTML = `<p class="muted">${escapeHtml(t("enter_username"))}</p>`; return; }
+  let d;
+  try {
+    d = await (await fetch(`${SERVER}/api/puzzles/${encodeURIComponent(username)}?lang=${lang}`)).json();
+  } catch {
+    box.innerHTML = `<p class="error">${escapeHtml(t("server_down_title"))}</p><code>.venv/Scripts/python -m coach.server</code>`;
+    return;
+  }
+  const first = pzFirst;
+  pzFirst = null;
+  // Opened from the home's spotlight: that puzzle first, then the day's set.
+  pz = { list: first ? [first, ...d.puzzles.filter((p) => p.id !== first.id)] : d.puzzles, i: 0, right: 0, data: d };
+  if (!d.puzzles.length) return renderEmpty();
+  renderPuzzle();
+}
+
+function whenText(ts) {
+  const days = Math.max(1, Math.round((ts * 1000 - Date.now()) / 86400000));
+  return days === 1 ? t("pz_tomorrow") : t("pz_in_days", { n: days });
+}
+
+function renderEmpty() {
+  const d = pz.data;
+  const text = d.total === 0 ? t("pz_none_yet") : t("pz_none_today", { when: d.next_due ? whenText(d.next_due) : t("pz_tomorrow") });
+  $("puzzles").innerHTML = `<div class="pz-head"><span id="pzFace"></span><div class="bubble"><p>${escapeHtml(text)}</p></div></div>`;
+  $("pzFace").append(blint.set("idle").el);
+}
+
+function boardHtml(p, arrow = null) {
+  const [placement, side] = p.fen.split(" ");
+  const rows = placement.split("/").map((row) => row.replace(/\d/g, (n) => ".".repeat(+n)).split(""));
+  const flip = side === "b"; // seen from the side to move: the one you play
+  let cells = "";
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const rank = flip ? 7 - r : r, file = flip ? 7 - f : f;
+      const ch = rows[rank][file];
+      const sq = "abcdefgh"[file] + (8 - rank);
+      const cls = `${(r + f) % 2 ? "d" : "l"}${ch === "." ? "" : ch === ch.toUpperCase() ? " w" : " b"}`;
+      cells += `<button type="button" class="${cls}" data-sq="${sq}" aria-label="${sq}">${ch === "." ? "" : Pc.svg(ch)}</button>`;
+    }
+  }
+  let svg = "";
+  if (arrow) {
+    const at = (sq) => {
+      const f = "abcdefgh".indexOf(sq[0]), r = +sq[1] - 1;
+      return flip ? [7 - f + 0.5, r + 0.5] : [f + 0.5, 7 - r + 0.5];
+    };
+    const [x1, y1] = at(arrow.from), [x2, y2] = at(arrow.to);
+    const k = 0.3 / Math.hypot(x2 - x1, y2 - y1);
+    svg = `<svg viewBox="0 0 8 8"><defs><marker id="ph" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L10 5L0 10z" fill="${arrow.color}"/></marker></defs>
+      <line x1="${x1}" y1="${y1}" x2="${x2 - (x2 - x1) * k}" y2="${y2 - (y2 - y1) * k}" stroke="${arrow.color}" stroke-width=".16" stroke-linecap="round" marker-end="url(#ph)"/></svg>`;
+  }
+  return cells + svg;
+}
+
+function renderPuzzle() {
+  const p = pz.list[pz.i];
+  Object.assign(pz, { tries: 0, selected: null, solved: false });
+  const d = pz.data;
+  $("puzzles").innerHTML = `
+    ${pz.run ? "" : `<p class="muted">${pz.i ? `<button class="linkish back-step" type="button" data-pz="prev">← ${escapeHtml(t("step_back"))}</button> ` : ""}${escapeHtml(t("pz_intro", { due: d.due, total: d.total, learned: d.learned }))}</p>`}
+    ${gameLine(p.game, "", `<span class="tools">${flipBtn()}</span>`) || `<p class="src"><span class="tools">${flipBtn()}</span></p>`}
+    <div class="pz-head"><span id="pzFace"></span><div class="bubble"><small>${Sg.svg(Sg.category(p.category))}${escapeHtml(p.name)}</small>${memoryLine(p, "puzzle")}<p>${escapeHtml(p.prompt)}</p></div></div>
+    <div class="pz-board${flipCls()}" id="pzBoard">${boardHtml(p)}</div>
+    <div id="pzFb"></div>
+    <div class="row" id="pzRow"><button class="ghost" type="button" data-pz="hint">${escapeHtml(t("hint"))}</button>
+      <button class="ghost" type="button" data-pz="skip">${escapeHtml(t("pz_skip"))}</button>
+      ${pz.run ? "" : `<span class="muted">${pz.i + 1}/${pz.list.length}</span>`}</div>`;
+  $("pzFace").append(blint.set("thinking").el);
+}
+
+function sideToMove(p) {
+  return p.fen.split(" ")[1] === "w" ? "w" : "b";
+}
+
+function pieceSide(p, sq) {
+  const el = $("pzBoard").querySelector(`[data-sq="${sq}"]`);
+  return el.classList.contains("w") ? "w" : el.classList.contains("b") ? "b" : null;
+}
+
+function onSquare(sq) {
+  const p = pz.list[pz.i];
+  if (pz.solved) return;
+  const mine = pieceSide(p, sq) === sideToMove(p);
+  const board = $("pzBoard");
+  board.querySelectorAll(".sel, .wrong").forEach((el) => el.classList.remove("sel", "wrong"));
+  if (!pz.selected || (mine && sq !== pz.selected)) {
+    if (mine) { pz.selected = sq; board.querySelector(`[data-sq="${sq}"]`).classList.add("sel"); markTargets(board, "sq", p.legal?.[sq]); }
+    else markTargets(board, "sq", []);
+    return;
+  }
+  if (sq === pz.selected) { pz.selected = null; return; }
+  attempt(pz.selected, sq);
+}
+
+async function attempt(from, to) {
+  const p = pz.list[pz.i];
+  pz.selected = null;
+  const right = from === p.answer.from && to === p.answer.to;
+  if (!right && pz.tries === 0) {
+    pz.tries = 1;
+    $("pzBoard").querySelector(`[data-sq="${to}"]`).classList.add("wrong");
+    $("pzFb").innerHTML = `<p class="pz-fb">${escapeHtml(t("not_this_one"))} ${escapeHtml(p.hint)}</p>`;
+    blint.set("gentle");
+    return;
+  }
+  pz.solved = true;
+  revealOpen($("puzzles"));
+  const firstTry = right && pz.tries === 0;
+  if (firstTry) pz.right += 1;
+  $("pzBoard").innerHTML = boardHtml(p, { ...p.answer, color: right ? "#4fc39d" : "#f0b440" });
+  blint.set(right ? "cheer" : "gentle");
+  let schedule = null;
+  try {
+    const r = await fetch(`${SERVER}/api/puzzles/${encodeURIComponent(username)}/${p.id}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ correct: firstTry, lang }),
+    });
+    schedule = await r.json();
+  } catch { /* the answer still shows; only the schedule is lost */ }
+  $("pzFb").innerHTML = `<p class="pz-fb ${right ? "good gold" : ""}">${escapeHtml(right ? p.solved : t("pz_was", { san: p.answer.san }))}
+    <span id="pzWhy" class="muted">…</span>
+    ${schedule?.text ? `<br><span class="muted">${escapeHtml(schedule.text)}</span>` : ""}</p>`;
+  if (right) goldBurst($("pzFb").firstElementChild);
+  // Why the answer works, a few moves into the engine's line.
+  fetch(`${SERVER}/api/explain?fen=${encodeURIComponent(p.fen)}&san=${encodeURIComponent(p.answer.san)}&lang=${lang}`)
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null).then((w) => {
+      const el = $("pzWhy");
+      if (!el) return;
+      el.classList.remove("muted");
+      el.textContent = w ? ["", w.now, w.later].filter((x) => x !== undefined && x !== null).join(" ").trim() : "";
+    });
+  $("pzRow").innerHTML = `<button class="btn" type="button" data-pz="next">${escapeHtml(t("next"))}</button>
+    <span class="muted">${pz.i + 1}/${pz.list.length}</span>`;
+  updatePuzzleBadge();
+}
+
+// A small burst of gold from the middle of an element, inside the puzzle view.
+function goldBurst(el) {
+  if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const box = $("puzzles").getBoundingClientRect(), r = el.getBoundingClientRect();
+  const colors = ["#e9b04f", "#a49ad4", "#5fbf9f", "#ef7c6c"];
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2, d = 46 + (i % 3) * 16;
+    const bit = document.createElement("i");
+    bit.className = "confetti";
+    bit.style.cssText = `left:${r.left - box.left + r.width / 2}px;top:${r.top - box.top + r.height / 2}px;background:${colors[i % 4]};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d * 0.7}px`;
+    $("puzzles").append(bit);
+    setTimeout(() => bit.remove(), 1100);
+  }
+}
+
+function nextPuzzle() {
+  if (pz.run) return runNext(pz.right > 0);
+  pz.i += 1;
+  if (pz.i < pz.list.length) return renderPuzzle();
+  const more = pz.data.due > pz.list.length;
+  $("puzzles").innerHTML = `
+    <div class="pz-head"><span id="pzFace"></span><div class="bubble"><b>${escapeHtml(t("pz_done_title"))}</b>
+      <p>${escapeHtml(t("pz_done_score", { right: pz.right, n: pz.list.length }))}</p></div></div>
+    ${more ? `<div class="row"><button class="ghost" type="button" data-pz="more">${escapeHtml(t("pz_more"))}</button></div>` : ""}`;
+  $("pzFace").append(blint.set(pz.right >= pz.list.length / 2 ? "happy" : "idle").el);
+}
+
+makeDraggable($("puzzles"), {
+  selector: "#pzBoard [data-sq]", attr: "sq",
+  canPick: (sq) => !!pz && !pz.solved && pieceSide(pz.list[pz.i], sq) === sideToMove(pz.list[pz.i]),
+  targets: (sq) => (pz.list[pz.i].legal ? pz.list[pz.i].legal[sq] || [] : null),
+  onMove: (from, to) => { $("pzBoard").querySelectorAll(".sel, .wrong").forEach((el) => el.classList.remove("sel", "wrong")); attempt(from, to); },
+});
+
+$("puzzles").addEventListener("click", (e) => {
+  const sq = e.target.closest("[data-sq]")?.dataset.sq;
+  if (sq) return onSquare(sq);
+  const act = e.target.closest("[data-pz]")?.dataset.pz;
+  const p = pz?.list[pz.i];
+  if (act === "hint" && p) { $("pzFb").innerHTML = `<p class="pz-fb">${escapeHtml(p.hint)}</p>`; blint.set("idle"); }
+  if (act === "skip" || act === "next") nextPuzzle();
+  if (act === "more") loadPuzzles();
+  if (act === "prev" && pz.i > 0) { pz.i -= 1; renderPuzzle(); }
+});
+
+
+
+// ---------- flash drills: see the danger, name the threat, find the defence ----------
+// A position from the player's own games shows for a few seconds and is gone; the player taps the
+// piece in danger (see it). Then they play the opponent's punishing move on the full board (name it),
+// and the board shrinks to the kernel with the pattern's name. Last, one move back, they play a move
+// that would have held (stop it). Every answer the engine rates as good counts, so none is unfair.
+// Accuracy and time to see are the score; the other two stages are kept with each answer.
+
+// How long a position stays before it's gone; 0 keeps it on the board until the answer.
+const PACES = [4000, 10000, 15000, 0];
+let showMs = 0;  // no limit unless the player chooses one
+try { const v = localStorage.getItem("flashPace2"); if (v !== null && PACES.includes(+v)) showMs = +v; } catch { /* default */ }
+let fl = null; // {drills, i, right, times, t0, answered, timer, score}
+let flashPattern = null; // practice one pattern only (from the atlas)
+
+const secs = (ms) => (ms / 1000).toFixed(1);
+
+async function loadFlash() {
+  const box = $("flash");
+  if (!username) { box.innerHTML = `<p class="muted">${escapeHtml(t("enter_username"))}</p>`; return; }
+  let d;
+  try {
+    const only = flashPattern ? `&pattern=${encodeURIComponent(flashPattern)}` : "";
+    d = await (await fetch(`${SERVER}/api/flash/${encodeURIComponent(username)}?lang=${lang}${only}`)).json();
+  } catch {
+    box.innerHTML = `<p class="error">${escapeHtml(t("server_down_title"))}</p><code>.venv/Scripts/python -m coach.server</code>`;
+    return;
+  }
+  const building = d.build?.status === "running";
+  if (building && !d.drills.length) {
+    const text = d.build.total == null ? t("flash_building_start") : t("flash_building", { done: d.build.done, total: d.build.total });
+    box.innerHTML = `<div class="card"><div class="building"><div class="spinner" role="status"></div><p class="muted">${escapeHtml(text)}</p></div></div>`;
+    setTimeout(() => { if (view === "flash" && !fl?.running) loadFlash(); }, 1500);
+    return;
+  }
+  if (!d.drills.length) { box.innerHTML = `<div class="card"><p>${escapeHtml(t("flash_empty"))}</p></div>`; return; }
+  fl = { drills: d.drills, i: 0, right: 0, times: [], score: d.score, running: false };
+  renderFlashIntro();
+}
+
+function scoreHtml(score) {
+  const r = score?.recent;
+  if (!r?.n) return `<p class="muted">${escapeHtml(t("flash_none_yet"))}</p>`;
+  const bars = score.history.map((h) => `<i style="height:${Math.max(4, Math.round((h.accuracy ?? 0) * 100))}%" title="${Math.round((h.accuracy ?? 0) * 100)}%"></i>`).join("");
+  return `<div class="fl-stats"><div><b>${Math.round(r.accuracy * 100)}%</b><span>${escapeHtml(t("flash_acc"))}</span></div>
+    <div><b>${r.median_ms ? escapeHtml(t("clock_secs", { s: secs(r.median_ms) })) : "-"}</b><span>${escapeHtml(t("flash_time"))}</span></div></div>
+    <p class="muted fl-hl">${escapeHtml(t("flash_hist"))}</p><div class="fl-hist">${bars}</div>`;
+}
+
+function renderFlashIntro() {
+  const title = flashPattern && fl.drills[0] ? t("flash_title_pattern", { name: fl.drills[0].name }) : t("flash_title");
+  $("flash").innerHTML = `<section class="card focus"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(flashPattern ? t("flash_intro_pattern", { n: fl.drills.length }) : t("flash_intro"))}</p>
+    <p class="fl-pl">${escapeHtml(t("flash_pace"))}</p>
+    <div class="fl-pace" role="radiogroup">${PACES.map((ms) => `<button type="button" role="radio" aria-checked="${ms === showMs}" data-pace="${ms}">${escapeHtml(ms ? t("flash_pace_secs", { s: ms / 1000 }) : t("flash_pace_free"))}</button>`).join("")}</div>
+    <p class="muted fl-ph">${escapeHtml(t("flash_pace_hint"))}</p>
+    <button class="btn" type="button" data-fl="start">${escapeHtml(t("flash_start"))}</button></section>
+    <section class="card">${scoreHtml(fl.score)}</section>`;
+}
+
+const parseFen = (fen) => {
+  const map = {};
+  fen.split(" ")[0].split("/").forEach((row, r) => {
+    let f = 0;
+    for (const ch of row) {
+      if (/\d/.test(ch)) { f += +ch; continue; }
+      map["abcdefgh"[f] + (8 - r)] = ch;
+      f += 1;
+    }
+  });
+  return map;
+};
+const ARROW = { punish: "#ef7c6c", good: "#5fbf9f", mine: "#e9b04f" };
+
+// The board from the player's side. `fen` defaults to the drill's position; `kernel` fades the pieces
+// outside the kernel; `ring` circles squares; `tapped` marks the square the player chose (green when
+// it's ringed); `sel` is the piece picked up; `arrows` are moves ({from, to, kind: punish|good|mine}).
+function flashBoard(dr, { fen = dr.fen, kernel = false, ring = [], covered = [], tapped = null, sel = null, arrows = [] } = {}) {
+  const pieces = parseFen(fen), core = kernel ? parseFen(dr.kernel) : null;
+  const flip = dr.orientation === "black";
+  let cells = "";
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const rank = flip ? r + 1 : 8 - r, file = flip ? 7 - f : f;
+      const sq = "abcdefgh"[file] + rank, ch = pieces[sq];
+      const cls = [(r + f) % 2 ? "d" : "l", ch ? (ch === ch.toUpperCase() ? "w" : "b") : "",
+        ring.includes(sq) ? "danger" : "", covered.includes(sq) ? "covered" : "", tapped === sq ? (ring.includes(sq) ? "ok" : "hit") : "", sel === sq ? "sel" : "",
+        arrows.some((a) => a.kind !== "mine" && (sq === a.from || sq === a.to)) ? "move" : ""];
+      const ghost = core && ch && !core[sq] ? " ghost" : "";
+      cells += `<button type="button" class="${cls.join(" ")}" data-fsq="${sq}" aria-label="${sq}">${ch ? `<span class="pc${ghost}">${Pc.svg(ch)}</span>` : ""}</button>`;
+    }
+  }
+  if (!arrows.length) return cells;
+  const at = (sq) => { const fi = "abcdefgh".indexOf(sq[0]), ri = +sq[1] - 1; return flip ? [7 - fi + 0.5, ri + 0.5] : [fi + 0.5, 7 - ri + 0.5]; };
+  const marks = Object.entries(ARROW).map(([k, c]) => `<marker id="fh-${k}" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join("");
+  const lines = arrows.map((a) => {
+    const [x1, y1] = at(a.from), [x2, y2] = at(a.to);
+    const k = 0.3 / Math.hypot(x2 - x1, y2 - y1);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2 - (x2 - x1) * k}" y2="${y2 - (y2 - y1) * k}" stroke="${ARROW[a.kind]}" stroke-width=".16" stroke-linecap="round" marker-end="url(#fh-${a.kind})"/>`;
+  }).join("");
+  return `${cells}<svg viewBox="0 0 8 8"><defs>${marks}</defs>${lines}</svg>`;
+}
+
+const flBtn = (act, key, cls = "btn") => `<button class="${cls}" type="button" data-fl="${act}">${escapeHtml(t(key))}</button>`;
+const flNext = () => (fl.run ? flBtn("run-next", "today_continue") : fl.i === fl.drills.length - 1 ? flBtn("finish", "flash_finish") : flBtn("next", "flash_next"));
+const asMove = (m) => ({ from: m.slice(0, 2), to: m.slice(2, 4) });
+
+function renderDrill() {
+  const dr = fl.drills[fl.i];
+  const turn = dr.fen.split(" ")[1] === "w" ? "white" : "black";
+  fl.running = true;
+  const back = fl.run ? "" : `<button class="linkish back-step" type="button" data-fl="prev">← ${escapeHtml(t(fl.i ? "step_back" : "back_progress"))}</button>`;
+  const tools = `<span class="tools">${fl.run ? "" : timerBtn()}${flipBtn()}</span>`;
+  $("flash").innerHTML = `<div class="fl-top">${back}${fl.run ? "" : `<span class="muted">${fl.i + 1}/${fl.drills.length}</span>`}${showMs ? `<div class="fl-timer" style="--pace:${showMs}ms"></div>` : ""}</div>
+    ${gameLine(dr.game, "", tools) || `<p class="src">${tools}</p>`}${memoryLine(dr, "drill")}
+    <p class="fl-q" id="flQ">${escapeHtml(t(turn === "white" ? "flash_q_white" : "flash_q_black"))}</p>
+    <div class="pz-board fl-board${flipCls()}" id="flBoard">${flashBoard(dr)}</div>
+    <div id="flFb"><div class="row">${flBtn("safe", "flash_safe", "ghost")}${flBtn("unsure", "flash_unsure", "ghost")}</div></div>`;
+  Object.assign(fl, { answered: false, stage: "spot", sel: null, cur: null, posted: false, t0: performance.now() });
+  clearTimeout(fl.timer);
+  if (showMs) fl.timer = setTimeout(() => $("flBoard")?.classList.add("gone"), showMs);
+}
+
+// Stage 1: see it. Which of your pieces is in danger? (Or none: some positions only look dangerous.)
+function answerDrill(sq, saidSafe = false) {
+  if (fl.answered) return;
+  fl.answered = true;
+  revealOpen($("flash"));
+  clearTimeout(fl.timer);
+  const dr = fl.drills[fl.i];
+  const ms = Math.round(performance.now() - fl.t0);
+  const correct = dr.safe ? saidSafe : !!sq && dr.danger.includes(sq);
+  fl.cur = { correct, ms, threat: null, defend: null };
+  if (correct) { fl.right += 1; fl.times.push(ms); }
+  const board = $("flBoard");
+  board.classList.remove("gone");
+  if (dr.safe) return judgeSafe(sq, correct, ms);
+  board.innerHTML = flashBoard(dr, { ring: dr.danger, tapped: sq });
+  const res = `<b class="fl-res">${escapeHtml(correct ? t("flash_right", { s: secs(ms) }) : t(saidSafe ? "flash_not_safe" : "flash_wrong"))}</b>`;
+  if (!dr.punish?.length) return judgeThreat(null, res);  // an older analysis: straight to the shape
+  fl.stage = "threat";
+  $("flQ").textContent = `${t("flash_threat_q")} ${t("flash_move_hint")}`;
+  $("flFb").innerHTML = `<div class="pz-fb ${correct ? "good" : ""}">${res}</div><div class="row">${flBtn("show-threat", "flash_show", "ghost")}</div>`;
+}
+
+// A decoy: something is attacked, nothing is in danger. The attacked pieces are shown as covered.
+function judgeSafe(sq, correct, ms) {
+  const dr = fl.drills[fl.i];
+  fl.stage = "done";
+  $("flBoard").innerHTML = flashBoard(dr, { covered: dr.lure, tapped: sq });
+  $("flQ").textContent = "";
+  $("flFb").innerHTML = `<div class="pz-fb ${correct ? "good" : ""}"><b class="fl-res">${escapeHtml(correct ? t("flash_safe_right", { s: secs(ms) }) : t("flash_safe_wrong"))}</b>
+      <p class="fl-name">${escapeHtml(dr.name)}</p><span class="muted">${escapeHtml(dr.source)}</span></div>
+    <div class="row">${flNext()}</div>`;
+  completeDrill();
+}
+
+// Tap a piece of the side to move, then a square.
+function pickMove(sq) {
+  const dr = fl.drills[fl.i], fen = fl.stage === "defend" ? dr.before : dr.fen;
+  const pieces = parseFen(fen), white = fen.split(" ")[1] === "w";
+  const own = (ch) => !!ch && (ch === ch.toUpperCase()) === white;
+  if (own(pieces[sq]) || !fl.sel) {
+    fl.sel = own(pieces[sq]) && fl.sel !== sq ? sq : null;
+    $("flBoard").innerHTML = fl.stage === "defend"
+      ? flashBoard(dr, { fen, sel: fl.sel, arrows: [{ ...dr.played, kind: "mine" }] })
+      : flashBoard(dr, { ring: dr.danger, sel: fl.sel });
+    if (fl.sel) markTargets($("flBoard"), "fsq", (fl.stage === "defend" ? dr.legal_before : dr.legal)?.[fl.sel]);
+    return;
+  }
+  const move = fl.sel + sq;
+  fl.sel = null;
+  return fl.stage === "defend" ? judgeDefend(move) : judgeThreat(move);
+}
+
+// Stage 2: the opponent's punishing move. Then the shape: only the kernel's pieces stay.
+function judgeThreat(move, head = null) {
+  const dr = fl.drills[fl.i];
+  const ok = !!move && dr.punish.includes(move);
+  if (dr.punish?.length) fl.cur.threat = ok;
+  fl.stage = "shape";
+  const arrows = [{ ...dr.killer, kind: "punish" }];
+  if (move && !ok) arrows.push({ ...asMove(move), kind: "mine" });
+  $("flBoard").innerHTML = flashBoard(dr, { kernel: true, ring: dr.danger, arrows });
+  $("flQ").textContent = "";
+  head ??= `<b class="fl-res">${escapeHtml(ok ? t("flash_threat_right", { move: dr.killer.san }) : t("flash_threat_wrong", { move: dr.killer.san }))}</b>`;
+  const more = dr.defend && dr.before && dr.played;
+  $("flFb").innerHTML = `<div class="pz-fb ${ok || (!dr.punish?.length && fl.cur.correct) ? "good" : ""}">${head}
+      <p class="fl-name">${escapeHtml(dr.name)}</p><span class="muted">${escapeHtml(dr.source)}</span></div>
+    <div class="row">${more ? flBtn("back", "flash_back") : afterDrill()}</div>`;
+  if (!more && !dr.transfer) completeDrill();
+}
+
+// Stage 3: one move back. What would have held instead of the move that was played?
+function startDefend() {
+  const dr = fl.drills[fl.i];
+  fl.stage = "defend";
+  fl.sel = null;
+  $("flQ").textContent = `${t("flash_defend_q", { move: dr.played.san })} ${t("flash_move_hint")}`;
+  $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before, arrows: [{ ...dr.played, kind: "mine" }] });
+  $("flFb").innerHTML = `<div class="row">${flBtn("show-defend", "flash_show", "ghost")}</div>`;
+}
+
+function judgeDefend(move) {
+  const dr = fl.drills[fl.i];
+  const ok = !!move && dr.defend.ok.includes(move);
+  fl.cur.defend = ok;
+  fl.stage = "done";
+  const good = ok ? asMove(move) : dr.defend.best;
+  $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before, arrows: [{ ...dr.played, kind: "punish" }, { ...good, kind: "good" }] });
+  $("flQ").textContent = "";
+  $("flFb").innerHTML = `<div class="pz-fb ${ok ? "good" : ""}"><b class="fl-res">${escapeHtml(ok ? t("flash_defend_right") : t("flash_defend_wrong", { move: dr.defend.best.san }))}</b></div>
+    <div class="row">${afterDrill()}</div>`;
+  if (!dr.transfer) completeDrill();
+}
+
+// The last stage, when there is one: the same pattern in a position the player has never seen.
+const afterDrill = () => (fl.drills[fl.i].transfer ? flBtn("transfer", "flash_transfer_go") : flNext());
+
+function startTransfer() {
+  const tr = fl.drills[fl.i].transfer;
+  fl.stage = "transfer";
+  fl.t0 = performance.now();
+  const turn = tr.fen.split(" ")[1] === "w" ? "white" : "black";
+  $("flQ").textContent = `${t("flash_transfer_q")} ${t(turn === "white" ? "flash_q_white" : "flash_q_black")}`;
+  $("flBoard").innerHTML = flashBoard(tr);
+  $("flFb").innerHTML = `<div class="row">${flBtn("show-transfer", "flash_unsure", "ghost")}</div>`;
+  clearTimeout(fl.timer);
+  if (showMs) fl.timer = setTimeout(() => $("flBoard")?.classList.add("gone"), showMs);
+}
+
+function judgeTransfer(sq) {
+  const dr = fl.drills[fl.i], tr = dr.transfer;
+  clearTimeout(fl.timer);
+  const ok = !!sq && tr.danger.includes(sq);
+  fl.cur.transfer = ok;
+  fl.stage = "done";
+  const board = $("flBoard");
+  board.classList.remove("gone");
+  board.innerHTML = flashBoard(tr, { ring: tr.danger, tapped: sq, arrows: [{ ...tr.killer, kind: "punish" }] });
+  $("flQ").textContent = "";
+  $("flFb").innerHTML = `<div class="pz-fb ${ok ? "good" : ""}"><b class="fl-res">${escapeHtml(ok ? t("flash_transfer_right", { move: tr.killer.san }) : t("flash_transfer_wrong", { move: tr.killer.san }))}</b>
+      <p class="fl-name">${escapeHtml(dr.name)}</p><span class="muted">${escapeHtml(t("flash_transfer_source", { r: tr.rating }))}</span></div>
+    <div class="row">${flNext()}</div>`;
+  completeDrill();
+}
+
+// One answer per drill, with every stage the player reached.
+async function completeDrill() {
+  if (fl.posted || !fl.cur) return;
+  fl.posted = true;
+  const dr = fl.drills[fl.i], c = fl.cur;
+  fl.log.push({ dr, c });
+  for (const k of ["threat", "defend", "transfer"]) if (c[k] != null) { fl.tally[k][1] += 1; if (c[k]) fl.tally[k][0] += 1; }
+  try {
+    const r = await fetch(`${SERVER}/api/flash/${encodeURIComponent(username)}/${dr.id}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c),
+    });
+    fl.score = await r.json();
+  } catch { /* the round goes on; only this answer is not saved */ }
+}
+
+function renderFlashDone() {
+  fl.running = false;
+  const avg = fl.times.length ? fl.times.reduce((a, b) => a + b, 0) / fl.times.length : null;
+  const { threat, defend, transfer } = fl.tally;
+  const stages = (threat[1] || defend[1] ? `<p class="muted">${escapeHtml(t("flash_done_stages", { t: threat[0], tn: threat[1], d: defend[0], dn: defend[1] }))}</p>` : "")
+    + (transfer[1] ? `<p class="muted">${escapeHtml(t("flash_done_transfer", { x: transfer[0], xn: transfer[1] }))}</p>` : "");
+  $("flash").innerHTML = `<section class="card focus"><h2>${escapeHtml(t("flash_done", { right: fl.right, n: fl.drills.length }))}</h2>
+    ${avg ? `<p>${escapeHtml(t("flash_avg", { s: secs(avg) }))}</p>` : ""}${stages}
+    <button class="btn" type="button" data-fl="again">${escapeHtml(t("flash_again"))}</button></section>
+    <section class="card" id="receipt"></section>
+    <section class="card">${scoreHtml(fl.score)}</section>`;
+  renderReceipt();
+}
+
+// The learning receipt: what this round trained, stage by stage, and what the games say so far.
+async function renderReceipt() {
+  const box = $("receipt");
+  const byPattern = new Map();
+  for (const { dr, c } of fl.log) {
+    if (dr.safe) continue;
+    if (!byPattern.has(dr.pattern)) byPattern.set(dr.pattern, { name: dr.name, rows: [] });
+    byPattern.get(dr.pattern).rows.push(c);
+  }
+  if (!box || !byPattern.size) return box?.remove();
+  let tr = null;
+  try { tr = await (await fetch(`${SERVER}/api/transfer/${encodeURIComponent(username)}`)).json(); } catch { /* the receipt without the games */ }
+  const mark = (v) => (v == null ? "" : v ? "✓" : "✗");
+  const lines = [...byPattern].map(([p, { name, rows }]) => {
+    const stages = rows.map((c) => ["correct", "threat", "defend", "transfer"].map((k) => `<i class="${c[k] ? "y" : c[k] == null ? "" : "n"}">${mark(c[k])}</i>`).join("")).join(" ");
+    const games = gamesLine(tr?.patterns?.[p]);
+    return `<li><b>${escapeHtml(name)}</b><span class="marks" title="${escapeHtml(t("receipt_marks"))}">${stages}</span>${games ? `<span class="muted">${escapeHtml(games)}</span>` : ""}</li>`;
+  }).join("");
+  if (!$("receipt")) return;
+  box.innerHTML = `<h2>${Sg.svg("chart")}${escapeHtml(t("receipt_title"))}</h2><p class="muted">${escapeHtml(t("receipt_marks"))}</p><ul class="receipt">${lines}</ul>`;
+}
+
+// What the games say about one pattern: misses per opportunity, and since its first drill.
+function gamesLine(row) {
+  if (!row) return "";
+  const n = row.before[0] + row.after[0], m = row.before[1] + row.after[1];
+  if (!n) return "";
+  let s = t("tr_games", { m, n });
+  if (row.trained && row.after[0]) {
+    s += ` · ${t("tr_since", { m: row.after[1], n: row.after[0] })}`;
+    s += ` · ${t(`tr_${row.verdict}`)}`;
+  } else if (row.trained) s += ` · ${t("tr_no_games_yet")}`;
+  return s;
+}
+
+function transferSummary(sum) {
+  if (!sum) return `<p class="muted tr-sum">${escapeHtml(t("tr_sum_none"))}</p>`;
+  const pct = (x) => (x == null ? "–" : `${Math.round(x * 100)}%`);
+  const tr = sum.trained, c = sum.control;
+  if (tr.verdict === "early") return `<p class="muted tr-sum">${escapeHtml(t("tr_sum_early", { n: tr.after[0] }))}</p>`;
+  return `<p class="tr-sum">${escapeHtml(t("tr_sum", { b: pct(tr.rate_before), a: pct(tr.rate_after) }))}${c ? ` ${escapeHtml(t("tr_sum_control", { b: pct(c.rate_before), a: pct(c.rate_after) }))}` : ""}</p>`;
+}
+
+function setPace(ms) {
+  showMs = ms;
+  try { localStorage.setItem("flashPace2", String(ms)); } catch { /* this visit only */ }
+  // the position on the board now follows the new choice
+  if (fl?.running && !fl.answered && (fl.stage === "spot" || fl.stage === "transfer")) {
+    clearTimeout(fl.timer);
+    $("flBoard")?.classList.remove("gone");
+    const bar = document.querySelector("#flash .fl-timer");
+    if (bar) bar.remove();
+    if (showMs) {
+      document.querySelector("#flash .fl-top")?.insertAdjacentHTML("beforeend", `<div class="fl-timer" style="--pace:${showMs}ms"></div>`);
+      fl.timer = setTimeout(() => $("flBoard")?.classList.add("gone"), showMs);
+    }
+  }
+  if (run) paintRunBar();
+  document.querySelectorAll("[data-timer]").forEach((b) => { b.outerHTML = timerBtn(); });
+}
+const timerBtn = () => `<button class="tool${showMs ? " on" : ""}" type="button" data-timer>${Sg.svg("bolt")}<span>${escapeHtml(showMs ? t("timer_on", { s: showMs / 1000 }) : t("timer_off"))}</span></button>`;
+document.addEventListener("click", (e) => { if (e.target.closest("[data-timer]")) setPace(showMs ? 0 : 10000); });
+
+// --- 7. play from the other side: the board turns round (the pieces stay upright as it spins) ---
+let sideFlip = false;
+const flipBtn = () => `<button class="tool" type="button" data-flip title="${escapeHtml(t("flip_hint"))}">${Sg.svg("repeat")}<span>${escapeHtml(t(sideFlip ? "flip_back" : "flip_side"))}</span></button>`;
+const flipCls = () => (sideFlip ? " flipped" : "");
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-flip]");
+  if (!b) return;
+  sideFlip = !sideFlip;
+  document.querySelectorAll("#flBoard, #pzBoard").forEach((el) => el.classList.toggle("flipped", sideFlip));
+  document.querySelectorAll("[data-flip] span").forEach((el) => { el.textContent = t(sideFlip ? "flip_back" : "flip_side"); });
+});
+
+$("flash").addEventListener("click", (e) => {
+  const sq = e.target.closest("[data-fsq]")?.dataset.fsq;
+  if (sq && fl?.running) {
+    if (!fl.answered) return answerDrill(sq);
+    if (fl.stage === "threat" || fl.stage === "defend") return pickMove(sq);
+    if (fl.stage === "transfer") return judgeTransfer(sq);
+  }
+  const act = e.target.closest("[data-fl]")?.dataset.fl;
+  const pace = e.target.closest("[data-pace]")?.dataset.pace;
+  if (pace != null) {
+    setPace(+pace);
+    return renderFlashIntro();
+  }
+  if (act === "start") { Object.assign(fl, { i: 0, right: 0, times: [], tally: { threat: [0, 0], defend: [0, 0], transfer: [0, 0] }, log: [] }); renderDrill(); }
+  if (act === "unsure") answerDrill(null);
+  if (act === "safe") answerDrill(null, true);
+  if (act === "show-threat") judgeThreat(null);
+  if (act === "back") startDefend();
+  if (act === "show-defend") judgeDefend(null);
+  if (act === "transfer") startTransfer();
+  if (act === "show-transfer") judgeTransfer(null);
+  if (act === "next") { completeDrill(); fl.i += 1; renderDrill(); }
+  if (act === "finish") { completeDrill(); renderFlashDone(); }
+  if (act === "again") loadFlash();
+  if (act === "prev") { clearTimeout(fl.timer); if (fl.i > 0) { fl.i -= 1; renderDrill(); } else { fl.running = false; go("#/progress"); } }
+  if (act === "run-next") { completeDrill(); runNext(fl.cur?.correct); }
+});
+$("gameBtn").addEventListener("click", () => setView("game"));
+
+// ---------- the profile: blind spots across games ----------
+
+let profileTimer = null;
+
+function showProfile(html) {
+  $("profile").innerHTML = html;
+}
+
+async function loadProfile() {
+  clearTimeout(profileTimer);
+  if (view !== "profile") return;
+  if (!username) return showProfile(`<p class="muted">${escapeHtml(t("enter_username"))}</p>`);
+  let p;
+  try {
+    const r = await fetch(`${SERVER}/api/profile/${encodeURIComponent(username)}?lang=${lang}`);
+    p = await r.json();
+  } catch {
+    return showProfile(`<p class="error">${escapeHtml(t("server_down_title"))}</p><code>.venv/Scripts/python -m coach.server</code>`);
+  }
+  if (p.detail === "excluded") return showProfile(excludedCard());
+  const building = p.build?.status === "running";
+  const spots = p.blind_spots.map((s) => `
+    <li>
+      <div class="spot-head"><b>${Sg.svg(Sg.category(s.category))}${escapeHtml(s.name)}</b>${s.trend ? tile(s.trend === "better" ? "improving" : "worse", t(`trend_${s.trend}`), `trend ${s.trend}`) : ""}</div>
+      <div class="bar"><i style="width:${Math.round(s.share * 100)}%"></i></div>
+      <p class="muted">${escapeHtml(t("in_games", { n: s.games, g: p.games }))} · ${escapeHtml(s.last_seen === 0 ? t("seen_last_game") : s.last_seen === 1 ? t("seen_prev") : t("seen_ago", { n: s.last_seen }))}</p>
+    </li>`).join("");
+  const progress = building
+    ? `<div class="building"><div class="spinner" role="status"></div><p class="muted">${escapeHtml(p.build.total == null
+      ? t("building_start") : t("building", { done: p.build.done, total: p.build.total }))}</p></div>`
+    : `<button id="buildProfile" class="${p.games ? "ghost" : "btn"}" type="button">${escapeHtml(t(p.games ? "update_profile" : "build_profile"))}</button>
+       <p class="muted">${escapeHtml(t("build_note"))}</p>`;
+  const week = p.week?.lines?.length ? `<section class="card week"><h2>${escapeHtml(t("week_title"))}</h2>
+    <ul>${p.week.lines.map((l) => `<li class="${l.kind}">${escapeHtml(l.text)}</li>`).join("")}</ul></section>` : "";
+  // What to do next comes first; what it's based on follows; the rest is context.
+  showProfile(`
+    ${p.focus ? `<section class="card focus"><span class="eyebrow">${Sg.svg(Sg.category(p.focus.category))}${escapeHtml(t("next_game_focus"))}</span><p>${escapeHtml(p.focus.text)}</p></section>` : ""}
+    <section class="card" id="atlasBox"><h2>${Sg.svg("atlas")}${escapeHtml(t("atlas_title"))}</h2><p class="muted">${escapeHtml(t("atlas_building"))}</p></section>
+    <section class="card"><h2>${escapeHtml(t("blind_spots_title"))}</h2>
+      ${p.games ? `<p class="muted">${escapeHtml(t("profile_summary", { g: p.games, m: p.mistakes }))}</p>` : `<p>${escapeHtml(t("profile_empty"))}</p>`}
+      ${spots ? `<ol class="spots">${spots}</ol>` : ""}
+      ${p.insights.length ? `<ul class="insights">${p.insights.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>` : ""}</section>
+    <details class="more" id="moreBox"><summary>${escapeHtml(t("progress_more"))}</summary>${week}${clockHtml(p.clock)}</details>
+    ${p.build?.status === "error" ? `<p class="error">${escapeHtml(t("failed", { error: p.build.error }))}</p>` : ""}
+    <div class="build">${progress}</div>`);
+  $("buildProfile")?.addEventListener("click", async () => {
+    await fetch(`${SERVER}/api/profile/${encodeURIComponent(username)}/build`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ games: 20 }),
+    }).catch(() => null);
+    loadProfile();
+  });
+  if (p.gear) {
+    const earned = p.gear.filter((g) => g.earned).map((g) => g.id);
+    blint.wear(earned);
+    $("moreBox").insertAdjacentHTML("beforeend", `<section class="card"><h2>${escapeHtml(t("gear_title"))}</h2>
+      <div class="wardrobe"><span id="wardrobeFace"></span><ul>${p.gear.map((g) => `
+        <li class="${g.earned ? "earned" : ""}"><b>${g.earned ? "✓ " : ""}${escapeHtml(g.name)}</b>
+          <span class="muted">${escapeHtml(g.why)}${!g.earned && g.progress ? ` (${g.progress})` : ""}</span></li>`).join("")}</ul></div>
+      <p class="muted">${escapeHtml(t("gear_note"))}</p></section>`);
+    $("wardrobeFace").append(new Av.Blint(64).wear(earned).set("happy").el);
+  }
+  if (building) profileTimer = setTimeout(loadProfile, 2000);
+  loadAtlas();
+}
+
+makeDraggable($("flash"), {
+  selector: "#flBoard [data-fsq]", attr: "fsq",
+  canPick: (sq) => {
+    if (!fl || !["threat", "defend"].includes(fl.stage)) return false;
+    const dr = fl.drills[fl.i], fen = fl.stage === "defend" ? dr.before : dr.fen;
+    const ch = parseFen(fen)[sq];
+    return !!ch && (ch === ch.toUpperCase()) === (fen.split(" ")[1] === "w");
+  },
+  targets: (sq) => {
+    const dr = fl.drills[fl.i], m = fl.stage === "defend" ? dr.legal_before : dr.legal;
+    return m ? m[sq] || [] : null;
+  },
+  onMove: (from, to) => { fl.sel = null; pickMove(from); pickMove(to); },
+});
+
+// ---------- the atlas: the player's patterns, how often they cost a game, how well they're seen now ----------
+
+let atlasTimer = null;
+
+// A small board with only the kernel: the shape itself, from the player's side, the punishing move marked.
+function kernelThumb(ex) {
+  const map = {};
+  ex.kernel.split(" ")[0].split("/").forEach((row, r) => {
+    let f = 0;
+    for (const ch of row) {
+      if (/\d/.test(ch)) { f += +ch; continue; }
+      map["abcdefgh"[f] + (8 - r)] = ch;
+      f += 1;
+    }
+  });
+  const flip = ex.orientation === "black";
+  let cells = "";
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const sq = "abcdefgh"[flip ? 7 - f : f] + (flip ? r + 1 : 8 - r), ch = map[sq];
+      const cls = [(r + f) % 2 ? "d" : "l", ch ? (ch === ch.toUpperCase() ? "w" : "b") : "",
+        sq === ex.killer.from || sq === ex.killer.to ? "mv" : "", ex.danger.includes(sq) ? "dg" : ""];
+      cells += `<i class="${cls.join(" ")}">${ch ? Pc.svg(ch) : ""}</i>`;
+    }
+  }
+  return `<div class="thumb">${cells}</div>`;
+}
+
+async function loadAtlas() {
+  clearTimeout(atlasTimer);
+  const box = $("atlasBox");
+  if (!box || !username) return;
+  let d;
+  try {
+    d = await (await fetch(`${SERVER}/api/atlas/${encodeURIComponent(username)}?lang=${lang}`)).json();
+    d.transfer = await fetch(`${SERVER}/api/transfer/${encodeURIComponent(username)}`).then((r) => r.json()).catch(() => null);
+  } catch {
+    box.remove();
+    return;
+  }
+  if (!$("atlasBox")) return;
+  if (!d.patterns.length) {
+    const building = d.build?.status === "running";
+    box.innerHTML = `<h2>${Sg.svg("atlas")}${escapeHtml(t("atlas_title"))}</h2><p class="muted">${escapeHtml(t(building ? "atlas_building" : "atlas_empty"))}</p>`;
+    if (building) atlasTimer = setTimeout(loadAtlas, 2000);
+    return;
+  }
+  const row = (p) => {
+    const rec = p.recognition;
+    const seen = p.last_seen <= 0 ? t("atlas_seen_today") : t("atlas_seen_days", { n: p.last_seen });
+    const known = rec.n ? `<span class="rec"><i style="width:${Math.round((rec.right / rec.n) * 100)}%"></i></span>${escapeHtml(t("atlas_rec", { right: rec.right, n: rec.n }))}`
+      : escapeHtml(t("atlas_not_trained"));
+    // the whole row practises the pattern; the button sits right under its name, next to the board
+    return `<li class="pat" data-train="${escapeHtml(p.pattern)}">${kernelThumb(p.example)}
+      <div class="pinfo"><b>${escapeHtml(p.name)}</b>
+        <span class="muted">${escapeHtml(p.count === 1 ? t("atlas_once") : t("atlas_count", { n: p.count }))} · ${escapeHtml(seen)}</span>
+        <span class="known">${known}</span>${gamesLine(d.transfer?.patterns?.[p.pattern]) ? `<span class="muted">${escapeHtml(gamesLine(d.transfer.patterns[p.pattern]))}</span>` : ""}
+        <button class="btn pat-go" type="button">${escapeHtml(t("atlas_train"))}</button></div></li>`;
+  };
+  // the most frequent five up front; the rest one tap away
+  const top = d.patterns.slice(0, 5).map(row).join(""), rest = d.patterns.slice(5);
+  const more = rest.length ? `<details class="pats-more"><summary>${escapeHtml(t("atlas_more", { n: rest.length }))}</summary>
+    <ol class="pats">${rest.map(row).join("")}</ol></details>` : "";
+  box.innerHTML = `<h2>${Sg.svg("atlas")}${escapeHtml(t("atlas_title"))}</h2><p class="muted">${escapeHtml(t("atlas_sub"))}</p>${transferSummary(d.transfer?.summary)}<ol class="pats">${top}</ol>${more}`;
+}
+
+// Practice one pattern: a flash round with only its drills.
+$("profile").addEventListener("click", (e) => {
+  const pattern = e.target.closest("[data-train]")?.dataset.train;
+  if (!pattern) return;
+  flashPattern = pattern;
+  setView("flash");
+});
+
+// Think time on usual moves against the moves that decided games, as two bars.
+function clockHtml(c) {
+  if (!c) return "";
+  const top = Math.max(c.usual_s, c.mistake_s) || 1;
+  const bar = (label, s, cls) => `<div class="tbar"><span>${escapeHtml(label)}</span>
+    <div class="track"><i class="${cls}" style="width:${Math.round((s / top) * 100)}%"></i></div><b>${escapeHtml(t("clock_secs", { s }))}</b></div>`;
+  return `<section class="card clockbox"><h2>${escapeHtml(t("clock_title"))}</h2>
+    ${bar(t("clock_usual"), c.usual_s, "usual")}${bar(t("clock_mistake"), c.mistake_s, "mistake")}
+    <ul class="insights">${c.lines.slice(1).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul></section>`;
+}
+
+$("profileBtn").addEventListener("click", () => setView("profile"));
+
+$("settingsBtn").addEventListener("click", () => {
+  $("settings").hidden = !$("settings").hidden;
+  $("settingsBtn").setAttribute("aria-pressed", String(!$("settings").hidden));
+  $("username").value = username;
+  if (!$("settings").hidden) renderAccount();
+});
+
+// ---------- the account: progress saved from the first answer; an email to keep it on every device ----------
+async function renderAccount(note = "") {
+  const box = $("account");
+  let me;
+  try { me = await (await fetch(`${SERVER}/api/me`)).json(); } catch { box.innerHTML = ""; return; }
+  const who = me.signed_in
+    ? `<p class="acc-who">${escapeHtml(t("acc_signed_in", { email: me.email }))}</p>`
+    : `<p class="acc-who">${escapeHtml(t("acc_anon"))}</p>
+       <div class="acc-mail"><input id="accEmail" type="email" autocomplete="email" dir="ltr" placeholder="${escapeHtml(t("acc_email_ph"))}">
+       <button class="btn" type="button" data-acc="send">${escapeHtml(t("acc_send"))}</button></div>`;
+  box.innerHTML = `<section id="accPlayer" class="acc-player"></section>
+    <h3>${escapeHtml(t("acc_title"))}</h3>${who}${note}
+    <div class="acc-row"><a class="ghost" href="${SERVER}/api/me/export" download>${escapeHtml(t("acc_export"))}</a>
+      ${me.signed_in ? `<button class="ghost" type="button" data-acc="out">${escapeHtml(t("acc_out"))}</button>` : ""}
+      <button class="linkish acc-del" type="button" data-acc="delete">${escapeHtml(t("acc_delete"))}</button></div>
+    <p class="muted acc-fine">${escapeHtml(t("acc_fine"))} <a href="privacy.html" target="_blank" rel="noopener">${escapeHtml(t("acc_privacy"))}</a></p>`;
+  renderPlayer();
+}
+
+// ---------- is this chess.com player you? A code in the profile's Location proves it (identity.py) ----------
+let whoState = null;       // {username, mine, excluded} for the name in use
+let verifyCode = null;     // {code, minutes, at} while a proof is under way
+
+async function playerState(force = false) {
+  if (!username) return null;
+  if (!force && whoState?.username === username.toLowerCase()) return whoState;
+  try { whoState = await (await fetch(`${SERVER}/api/players/${encodeURIComponent(username)}`)).json(); } catch { return null; }
+  return whoState;
+}
+
+function excludedCard() {
+  return `<div class="card"><h3>${t("who_excluded", { name: `<span dir="ltr">${escapeHtml(username)}</span>` })}</h3>
+    <p class="muted">${escapeHtml(t("excluded_body"))}</p></div>`;
+}
+
+async function renderWho(force = false) {
+  const bar = $("whoBar");
+  if (!["today", "profile"].includes(view) || !username) { bar.hidden = true; return; }
+  const s = await playerState(force);
+  if (!s || !["today", "profile"].includes(view)) { bar.hidden = true; return; }
+  const name = `<b dir="ltr">${escapeHtml(username)}</b>`;
+  bar.className = `who-bar ${s.excluded ? "off" : s.mine ? "mine" : "open"}`;
+  bar.innerHTML = s.excluded ? `<span>${t("who_excluded", { name })}</span>`
+    : s.mine ? `<span class="who-ok" aria-hidden="true">✓</span><span>${t("who_mine", { name })}</span>`
+    : `<span>${t("who_public", { name })}</span><button class="linkish" type="button" data-who="verify">${escapeHtml(t("who_is_me"))}</button>`;
+  bar.hidden = false;
+}
+
+$("whoBar").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-who]")) return;
+  $("settings").hidden = false;
+  $("settingsBtn").setAttribute("aria-pressed", "true");
+  $("username").value = username;
+  renderAccount().then(() => $("accPlayer")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+});
+
+async function renderPlayer(note = "") {
+  const box = $("accPlayer");
+  if (!box) return;
+  if (!username) { box.innerHTML = ""; return; }
+  const s = await playerState(true);
+  if (!s) { box.innerHTML = ""; return; }
+  const name = `<b dir="ltr">${escapeHtml(username)}</b>`;
+  let body;
+  if (s.mine) {
+    body = `<p class="acc-who"><span class="who-ok" aria-hidden="true">✓</span> ${t("v_mine", { name })}</p>
+      <div class="acc-row">${s.excluded
+        ? `<button class="btn" type="button" data-pl="include">${escapeHtml(t("v_include"))}</button><span class="muted">${escapeHtml(t("v_excluded_now"))}</span>`
+        : `<button class="ghost danger" type="button" data-pl="exclude">${escapeHtml(t("v_exclude"))}</button>`}
+        <button class="linkish acc-del" type="button" data-pl="release">${escapeHtml(t("v_release"))}</button></div>`;
+  } else if (verifyCode) {
+    body = `<ol class="v-steps">
+        <li>${escapeHtml(t("v_step_copy"))}<div class="v-code"><code dir="ltr">${escapeHtml(verifyCode.code)}</code>
+          <button class="ghost" type="button" data-pl="copy">${escapeHtml(t("v_copy"))}</button></div></li>
+        <li>${t("v_step_paste", { link: `<a href="https://www.chess.com/settings" target="_blank" rel="noopener">${escapeHtml(t("v_profile_link"))}</a>` })}</li>
+        <li>${escapeHtml(t("v_step_check"))}</li></ol>
+      <div class="acc-row"><button class="btn" type="button" data-pl="check">${escapeHtml(t("v_check"))}</button>
+        <button class="linkish" type="button" data-pl="cancel">${escapeHtml(t("v_cancel"))}</button></div>
+      <p class="muted acc-fine">${escapeHtml(t("v_valid", { n: verifyCode.minutes }))}</p>`;
+  } else {
+    body = `<p class="acc-who">${t("v_why", { name })}</p>
+      <div class="acc-row"><button class="btn" type="button" data-pl="start">${escapeHtml(t("v_start"))}</button></div>`;
+  }
+  box.innerHTML = `<h3>${escapeHtml(t("v_title"))}</h3>${body}${note}`;
+}
+
+$("account").addEventListener("click", async (e) => {
+  const act = e.target.closest("[data-pl]")?.dataset.pl;
+  if (!act) return;
+  e.preventDefault();
+  const url = `${SERVER}/api/players/${encodeURIComponent(username)}`;
+  const say = (cls, key, vars) => `<p class="${cls}">${escapeHtml(t(key, vars))}</p>`;
+  const after = async (note) => { await renderPlayer(note); renderWho(true); };
+  if (act === "start") {
+    const r = await fetch(`${url}/verify`, { method: "POST" }).catch(() => null);
+    if (!r || !r.ok) return renderPlayer(say("error", r?.status === 404 ? "v_no_player" : "v_offline"));
+    const d = await r.json();
+    verifyCode = { code: d.code, minutes: d.minutes };
+    return renderPlayer();
+  }
+  if (act === "copy") {
+    try { await navigator.clipboard.writeText(verifyCode.code); toast(t("v_copied")); } catch { /* the code is on screen */ }
+    return;
+  }
+  if (act === "cancel") { verifyCode = null; return renderPlayer(); }
+  if (act === "check") {
+    const r = await fetch(`${url}/check`, { method: "POST" }).catch(() => null);
+    if (!r || !r.ok) return renderPlayer(say("error", "v_offline"));
+    const d = await r.json();
+    if (d.status === "verified") { verifyCode = null; return after(say("good", "v_done", { name: username })); }
+    if (["expired", "too_many", "no_code"].includes(d.status)) verifyCode = null;
+    return renderPlayer(say("error", `v_${d.status}`));
+  }
+  if (act === "exclude") {
+    if (!confirm(t("v_exclude_confirm"))) return;
+    await fetch(`${url}/exclude`, { method: "POST" });
+    return after(say("good", "v_excluded_done"));
+  }
+  if (act === "include") { await fetch(`${url}/exclude`, { method: "DELETE" }); return after(say("good", "v_included_done")); }
+  if (act === "release") { await fetch(url, { method: "DELETE" }); return after(""); }
+});
+
+$("account").addEventListener("click", async (e) => {
+  const act = e.target.closest("[data-acc]")?.dataset.acc;
+  if (!act) return;
+  e.preventDefault();
+  if (act === "send") {
+    const email = $("accEmail").value.trim();
+    const r = await fetch(`${SERVER}/api/auth/email`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+    if (!r.ok) return renderAccount(`<p class="error">${escapeHtml(t("acc_bad_email"))}</p>`);
+    const d = await r.json();
+    const dev = d.dev_link ? `<p class="acc-dev">${escapeHtml(t("acc_dev"))} <a href="${escapeHtml(d.dev_link)}">${escapeHtml(t("acc_dev_open"))}</a></p>` : "";
+    return renderAccount(`<p class="good">${escapeHtml(t(d.sent ? "acc_sent" : "acc_not_sent", { email }))}</p>${dev}`);
+  }
+  if (act === "out") { await fetch(`${SERVER}/api/auth/logout`, { method: "POST" }); return renderAccount(); }
+  if (act === "delete") {
+    if (!confirm(t("acc_delete_confirm"))) return;
+    await fetch(`${SERVER}/api/me`, { method: "DELETE" });
+    renderAccount(`<p class="good">${escapeHtml(t("acc_deleted"))}</p>`);
+    updatePuzzleBadge();
+  }
+});
+
+// After a sign-in or claim link: say what happened, then a clean address.
+(() => {
+  const m = location.hash.match(/[?&](signin|claimed)=(\w+)/);
+  if (!m) return;
+  const key = { "signin:ok": "acc_welcome", "signin:expired": "acc_link_old", "claimed:1": "acc_claimed", "claimed:0": "acc_link_old" }[`${m[1]}:${m[2]}`];
+  history.replaceState(null, "", "#/today");
+  if (key) setTimeout(() => toast(t(key)), 300);
+})();
+
+function toast(text) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.setAttribute("role", "status");
+  el.textContent = text;
+  document.body.append(el);
+  setTimeout(() => el.classList.add("out"), 4200);
+  setTimeout(() => el.remove(), 4800);
+}
+
+$("settings").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  username = $("username").value.trim();
+  lang = $("lang").value;
+  store.set({ username, lang });
+  verifyCode = null;
+  applyLang();
+  loadProfile();
+  updatePuzzleBadge();
+  if (view === "puzzles") loadPuzzles();
+  $("settings").hidden = true;
+  $("settingsBtn").setAttribute("aria-pressed", "false");
+  currentGameId = undefined;
+  homeN = 25;
+  go("#/today");
+});
+
+// A new game in the tab resets the panel, so an old review never sits
+// next to a game that is being played.
+addEventListener("hashchange", route);
+
+username = store.get("username");
+lang = store.get("lang") || lang;
+applyLang();
+route();
+updatePuzzleBadge();

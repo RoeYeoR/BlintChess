@@ -1,0 +1,586 @@
+<title>הבמה של BlintChess</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Secular+One&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: two mockups (a laptop screen, two phone states) drawn at real proportions, each with a numbered legend, then the build plan. */
+/* A deliberately single, dark look: the coach's night-study world. */
+:root{
+  color-scheme:dark;
+  --ink:#070d14; --panel:#0d1720; --panel-2:#132230; --line:#22384a; --text:#eef4f7; --muted:#8fa6b5;
+  --teal:#36c2b4; --violet:#7c6cf0; --amber:#f5b547; --coral:#ff7a6b;
+  --light-sq:#f0d9b5; --dark-sq:#b58863; --site:#2b2926; --site-2:#3a3733;
+  --display:"Secular One","Assistant",system-ui,sans-serif;
+  --body:"Assistant","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--text);font:16px/1.6 var(--body)}
+.page{max-width:1240px;margin:0 auto;padding-block:36px 72px;padding-inline:16px;display:grid;gap:48px}
+.eyebrow{font:700 12px/1 var(--mono);letter-spacing:.14em;color:var(--teal)}
+h1{font:400 clamp(30px,5vw,52px)/1.08 var(--display);margin:12px 0 10px;text-wrap:balance}
+h2{font:400 clamp(22px,3vw,30px)/1.15 var(--display);margin:0;text-wrap:balance}
+.lede{color:var(--muted);max-width:62ch;margin:0;font-size:17px}
+p{margin:0}
+.muted{color:var(--muted)}
+.section{display:grid;gap:18px}
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px 24px;margin:0;padding:0;list-style:none}
+.legend li{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start;font-size:15px}
+.legend b{display:block}
+.num{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:700 12px/1 var(--mono);color:#071018;background:var(--amber)}
+
+/* ---------- the mock frames, drawn at a fixed size and scaled to fit ---------- */
+.fit{width:100%;position:relative;overflow:hidden;border-radius:18px;border:1px solid var(--line);background:var(--site)}
+.fit > .stage{position:absolute;top:0;left:0;transform-origin:0 0}
+.sq-board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);position:absolute;direction:ltr}
+.sq-board i{display:grid;place-items:center;font-style:normal;font-family:"Segoe UI Symbol","Noto Sans Symbols 2",serif;line-height:1}
+.sq-board i.l{background:var(--light-sq)}.sq-board i.d{background:var(--dark-sq)}
+.sq-board i.w{color:#fbfbf8;text-shadow:0 0 1px #111,0 0 1px #111,0 1px 1px #111}.sq-board i.b{color:#1a1a1a}
+.sq-board i.hl{box-shadow:inset 0 0 0 100px rgba(245,181,71,.45)}
+.site-nav{position:absolute;inset:0 auto 0 0;background:#262421;display:grid;align-content:start;gap:14px;padding:18px 14px}
+.site-nav span{height:10px;border-radius:5px;background:#4a4743;display:block}
+.site-nav small{font:600 10px/1.2 var(--body);color:#8b8780}
+.pin{position:absolute;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 var(--mono);
+  color:#071018;background:var(--amber);box-shadow:0 0 0 3px rgba(7,13,20,.8);z-index:20}
+
+/* our stage */
+.night{position:absolute;overflow:hidden;background:rgba(7,13,20,.94)}
+.night::before{content:"";position:absolute;inset:-20%;opacity:.55;filter:blur(40px);
+  background:radial-gradient(30% 30% at 75% 20%,#f5b547,transparent 70%),radial-gradient(35% 35% at 85% 70%,#ff7a6b,transparent 70%),radial-gradient(40% 40% at 20% 90%,#3a1d14,transparent 75%)}
+.frame-glow{position:absolute;border-radius:6px;box-shadow:0 0 0 2px rgba(245,181,71,.7),0 0 40px 6px rgba(245,181,71,.25),0 0 0 9999px rgba(0,0,0,0)}
+.chapters{position:absolute;display:flex;align-items:center;justify-content:space-between;direction:rtl}
+.chapters::before{content:"";position:absolute;inset-inline:12px;top:50%;height:2px;background:linear-gradient(90deg,var(--amber),rgba(255,255,255,.14) 55%)}
+.chapter{position:relative;display:grid;justify-items:center;gap:4px;font:600 11px/1 var(--body);color:var(--muted)}
+.chapter i{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:#132230;border:1px solid var(--line);color:#c9d6de}
+.chapter.done i{color:var(--amber)}
+.chapter.now i{background:linear-gradient(135deg,#f5b547,#ff7a6b);color:#071018;border:0;box-shadow:0 0 16px -2px #f5b547}
+.chapter.now{color:var(--text)}
+.chapter svg{width:17px;height:17px}
+.beat{position:absolute}
+.beat svg{width:100%;height:100%;display:block;direction:ltr;overflow:visible}
+.evalbar{position:absolute;border-radius:10px;overflow:hidden;background:#1a2a36;border:1px solid var(--line)}
+.evalbar i{position:absolute;inset:auto 0 0 0;background:linear-gradient(0deg,#36c2b4,#7c6cf0)}
+.evalbar b{position:absolute;inset-inline:0;text-align:center;font:700 12px/1 var(--mono);color:#071018}
+.ribbon{position:absolute;display:flex;align-items:center;gap:10px;direction:ltr}
+.ribbon .moves{flex:1;display:flex;justify-content:center;gap:6px;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.tok{display:inline-flex;align-items:center;gap:4px;flex:none;font:700 13px/1 var(--mono);padding:6px 9px;border-radius:9px;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#e9f0f4}
+.tok .n{color:var(--muted);font-weight:500}
+.tok.key{background:linear-gradient(135deg,#f5b547,#ff7a6b);color:#071018;border:0;box-shadow:0 0 18px -4px #f5b547}
+.tok.key .n{color:#3a1d14}
+.navbtn{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:18px;background:#132230;border:1px solid var(--line);color:var(--text)}
+.navbtn.go{background:linear-gradient(135deg,#f5b547,#ff7a6b);color:#071018;border:0}
+.column{position:absolute;display:flex;flex-direction:column;gap:14px;direction:rtl}
+.who{display:flex;align-items:center;gap:12px}
+.who b{font:400 20px/1.1 var(--display)}
+.who span{display:block;font-size:12px;color:var(--muted)}
+.bubble{position:relative;background:rgba(19,34,48,.92);border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:16px 18px;display:grid;gap:10px}
+.bubble::before{content:"";position:absolute;top:-8px;inset-inline-end:34px;width:14px;height:14px;background:inherit;border-inline-start:1px solid rgba(255,255,255,.1);border-top:1px solid rgba(255,255,255,.1);transform:rotate(45deg)}
+.tagline{display:flex;align-items:center;gap:7px;font:700 11px/1 var(--mono);letter-spacing:.14em;color:var(--amber)}
+.tagline svg{width:15px;height:15px}
+.say{font:400 26px/1.3 var(--display);text-wrap:balance}
+.say .tok{font-size:.62em;vertical-align:.18em}
+.facts{margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:14px}
+.facts li{display:flex;gap:8px;align-items:flex-start}
+.facts svg{width:17px;height:17px;flex:none;margin-top:2px;color:var(--amber)}
+.cta{border:0;border-radius:12px;padding:12px 18px;font:700 15px/1 var(--body);color:#071018;background:linear-gradient(135deg,#f5b547,#ff7a6b);justify-self:start}
+.ghost{border:1px solid var(--line);border-radius:12px;padding:11px 14px;font:600 14px/1 var(--body);color:var(--text);background:#132230}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+
+/* phones */
+.phones{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px;justify-items:center}
+.phone-wrap{display:grid;gap:10px;justify-items:center;width:100%;max-width:340px}
+.phone-wrap h3{margin:0;font:400 19px/1.2 var(--display)}
+.phone-wrap p{font-size:14px;color:var(--muted);text-align:center;max-width:34ch}
+.phone{border-radius:34px;border:8px solid #11161c;box-shadow:0 30px 70px -30px #000}
+.sheet{position:absolute;inset-inline:0;bottom:0;background:rgba(10,18,26,.97);display:flex;flex-direction:column;
+  border-top:1px solid rgba(245,181,71,.35)}
+.roll{position:absolute;inset-inline:-4px;top:-15px;height:22px;border-radius:11px;
+  background:repeating-linear-gradient(90deg,#f4cf7e 0 11px,#c27a2c 11px 22px);border:2px solid #7a4512;
+  box-shadow:inset 0 5px 6px rgba(255,243,208,.45),inset 0 -6px 6px rgba(58,29,5,.45)}
+.peek{position:absolute;top:-58px;inset-inline-start:22px;z-index:2}
+.grab{width:40px;height:4px;border-radius:2px;background:rgba(255,255,255,.25);margin:14px auto 6px}
+.sheet-body{padding:6px 18px 16px;display:grid;gap:10px;direction:rtl;overflow:hidden}
+.sheet-body .say{font-size:20px}
+.topstrip{position:absolute;inset-inline:0;top:0;background:rgba(7,13,20,.95);display:grid;gap:4px;padding:8px 12px 6px;border-bottom:1px solid var(--line)}
+.mini-rail{display:flex;gap:5px;direction:rtl;align-items:center}
+.mini-rail i{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;background:#132230;color:#9fb3c0}
+.mini-rail i.now{background:linear-gradient(135deg,#f5b547,#ff7a6b);color:#071018}
+.mini-rail i.done{color:var(--amber)}
+.mini-rail svg{width:13px;height:13px}
+.mini-rail small{margin-inline-start:auto;font:700 12px/1 var(--mono);color:var(--amber)}
+
+/* plan */
+.plan{width:100%;border-collapse:collapse;font-size:15px}
+.plan th,.plan td{text-align:start;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.plan th{font:700 12px/1 var(--mono);letter-spacing:.1em;color:var(--muted)}
+.plan td:first-child{font:700 13px var(--mono);color:var(--teal);white-space:nowrap}
+.table-wrap{overflow-x:auto}
+code{font:600 .9em var(--mono);color:#cfe9e5}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<main class="page" dir="rtl">
+  <header>
+    <div class="eyebrow">BLINTCHESS · הבמה</div>
+    <h1>הלוח באמצע, המאמן סביבו</h1>
+    <p class="lede">כשהסקירה נפתחת, BlintChess לוקח את כל המסך מימין לסרגל של chess.com. הלוח של chess.com נשאר במקום, בגודל שלו וניתן ללחיצה, וכל השאר נהפך לבמה: מעל הלוח הסיפור, מימינו בלינט, מתחתיו המהלכים, ובצד שמאל מד הסיכוי.</p>
+  </header>
+
+  <!-- ===== laptop ===== -->
+  <section class="section" aria-labelledby="h-desk">
+    <h2 id="h-desk">מחשב נייד: במה סביב הלוח</h2>
+    <div class="fit" id="deskFit" style="aspect-ratio:1440/900"><div class="stage" id="desk" style="width:1440px;height:900px"></div></div>
+    <ol class="legend">
+      <li><span class="num">1</span><span><b>הלוח של chess.com, ממוסגר באור</b>לא זז ולא משתנה בגודל, ונשאר ניתן ללחיצה לתרגילים. מסגרת אור בצבע הרגע מסמנת שהוא הבמה.</span></li>
+      <li><span class="num">2</span><span><b>פרקי הסקירה ודופק הניצחון</b>מעל הלוח, ברוחב הלוח: הפרקים כסמלים על ציר אחד, ומתחתם הדופק לאורך כל המשחק. לחיצה על פרק קופצת אליו.</span></li>
+      <li><span class="num">3</span><span><b>מד סיכוי</b>ברווח שבין הסרגל ללוח: עמודה שמראה את סיכוי הניצחון שלך במסע שעל הלוח, כמו מד הערכה, בצבעים שלנו.</span></li>
+      <li><span class="num">4</span><span><b>סרט המסעים</b>מתחת ללוח: כל מסעי המשחק כאסימונים, המסע המכריע מואר. לחיצה על מסע מעבירה אליו את הלוח. בקצוות: הקודם והבא.</span></li>
+      <li><span class="num">5</span><span><b>בלינט והבועה</b>בעמודה מימין (במקום הפאנל של chess.com): בלינט גדול, ומשפט אחד שלו בבועה, עם העובדות והכפתורים מתחת.</span></li>
+    </ol>
+  </section>
+
+  <!-- ===== phone ===== -->
+  <section class="section" aria-labelledby="h-phone">
+    <h2 id="h-phone">טלפון: גיליון שמתגלגל כמו בלינצ'ס</h2>
+    <p class="muted" style="max-width:66ch">במסך צר הלוח תופס את כל הרוחב, אז BlintChess יושב מתחתיו כגיליון ששפתו העליונה היא גליל בצק משובץ, ובלינט מציץ ממנו. בשלבים שבהם צריך לראות את הלוח (רנטגן, "תורך", משחק חוזר) הגיליון מתגלגל למטה לפס דק. בשלבים של קריאה הוא נפתח למעלה. גרירה של הגליל פותחת וסוגרת ידנית.</p>
+    <div class="phones">
+      <div class="phone-wrap"><div class="fit phone" id="phoneAFit" style="aspect-ratio:390/780"><div class="stage" id="phoneA" style="width:390px;height:780px"></div></div>
+        <h3>מגולגל: הלוח במרכז</h3><p>ברנטגן ובתרגילים: פס עם בלינט, משפט אחד וכפתור. כל הלוח גלוי.</p></div>
+      <div class="phone-wrap"><div class="fit phone" id="phoneBFit" style="aspect-ratio:390/780"><div class="stage" id="phoneB" style="width:390px;height:780px"></div></div>
+        <h3>פתוח: זמן לקרוא</h3><p>בתמונה הגדולה ובסיכום: הגיליון עולה עד אמצע הלוח, וחלקו העליון של הלוח נשאר גלוי.</p></div>
+    </div>
+  </section>
+
+  <!-- ===== plan ===== -->
+  <section class="section" aria-labelledby="h-plan">
+    <h2 id="h-plan">איך נבנה את זה</h2>
+    <div class="table-wrap"><table class="plan">
+      <thead><tr><th>חלק</th><th>מה</th><th>פרטים</th></tr></thead>
+      <tbody>
+        <tr><td>מדידה</td><td>מיקום הלוח, הסרגל השמאלי ורוחב המסך</td><td>הלוח כבר נמדד מהכלים עצמם; נוסיף את הקצה של הסרגל של chess.com. מתחת ל-900 פיקסלים רוחב, או כשהפאנל יורד מתחת ללוח: מצב טלפון.</td></tr>
+        <tr><td>שכבה</td><td>במה אחת עם "חור" בגודל הלוח</td><td>שכבת לילה מעל כל האתר מימין לסרגל, חוץ מהלוח, כך שהלחיצות על הלוח עוברות אליו. בלי לשנות את הדף של chess.com.</td></tr>
+        <tr><td>תוכן</td><td>אותן סצנות, מפוזרות לארבעה אזורים</td><td>הסצנות שכבר קיימות מחולקות: כותרת ובועה לעמודה, הפרקים והדופק למעלה, המסעים והניווט למטה, המד בצד. אין שינוי בשרת.</td></tr>
+        <tr><td>טלפון</td><td>הגיליון המתגלגל</td><td>שלושה גבהים (מגולגל, חצי, מלא) לפי סוג הסצנה, גרירה של הגליל, ובלינט שמציץ ממנו.</td></tr>
+        <tr><td>יציאה</td><td>לחזור לכרטיס הקטן או לסגור</td><td>Esc או ✕ סוגרים את הבמה והאתר חוזר כמו שהיה. אפשר לבחור בהגדרות "כרטיס" במקום "במה".</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+</main>
+
+<script>
+// Blint, the coach's face: a round knight drawn in SVG, with eyes, brows and
+// a mouth that change with the moment (thinking while Stockfish works, gentle
+// after a loss, surprised at the decisive move, cheering when you find it),
+// and eyes that look at the square the coach is talking about.
+//
+// He wears what the player earned by real improvement (gear.py on the
+// server): glasses, a headband, a star on his collar, a crown.
+//
+// No images and no libraries: a few kilobytes of SVG that live in the card's
+// shadow DOM. Concept and the other candidates: docs/coach-avatars.html.
+
+(() => {
+  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let uid = 0;
+
+  const EXPR = {
+    idle:      { eye: "open",   brow: "neutral", mouth: "smile", blush: .25, rig: "breathe" },
+    thinking:  { eye: "open",   brow: "raise1",  mouth: "hmm",   blush: 0,   rig: "breathe", fx: "dots", look: [-.75, -.8] },
+    happy:     { eye: "happy",  brow: "happy",   mouth: "grin",  blush: .8,  rig: "bounce",  fx: "confetti" },
+    gentle:    { eye: "soft",   brow: "worried", mouth: "soft",  blush: .45, rig: "breathe", fx: "heart" },
+    calm:      { eye: "closed", brow: "calm",    mouth: "calm",  blush: .35, rig: "slow",    fx: "ring" },
+    surprised: { eye: "wide",   brow: "up",      mouth: "o",     blush: 0,   rig: "startle", fx: "bang" },
+    cheer:     { eye: "happy",  brow: "happy",   mouth: "open",  blush: .9,  rig: "jump",    fx: "sparkles" },
+  };
+
+  const INK = "#16243a";
+  const EYES = { l: [45, 56], r: [75, 56], r0: 9.5 };
+  const MOUTH = [60, 95, 14];
+  const CHEEKS = [[31, 70], [89, 70]];
+
+  function browOffsets(kind, side) {
+    switch (kind) {
+      case "happy": return [-2, -2];
+      case "worried": return [-5, 1.5];
+      case "up": return [-6, -6];
+      case "calm": return [-1, -1];
+      case "raise1": return side === "l" ? [-6, -6] : [0, 1];
+      default: return [0, 0];
+    }
+  }
+
+  function body(id) {
+    return `
+      <path d="M36 36 L30 10 Q44 14 50 28 Z" fill="#5f53c9"/>
+      <path d="M84 36 L90 10 Q76 14 70 28 Z" fill="#5f53c9"/>
+      <path d="M38 32 L34 17 Q42 20 46 28 Z" fill="#a99ff7"/>
+      <path d="M82 32 L86 17 Q78 20 74 28 Z" fill="#a99ff7"/>
+      <ellipse cx="60" cy="58" rx="36" ry="34" fill="url(#${id}-g)"/>
+      <ellipse cx="60" cy="87" rx="26" ry="18" fill="#dff6f3"/>
+      <ellipse cx="51" cy="82" rx="2.6" ry="3.4" fill="#2a4a55"/>
+      <ellipse cx="69" cy="82" rx="2.6" ry="3.4" fill="#2a4a55"/>
+      <path d="M47 29 Q50 13 58 22 Q62 8 69 21 Q74 14 74 28 Q66 32 60 31 Q53 31 47 29Z" fill="#5f53c9"/>
+      <rect x="34" y="104" width="52" height="12" rx="6" fill="#5f53c9"/>`;
+  }
+
+  function eye(e, side, id) {
+    const [x, y] = EYES[side];
+    const r = EYES.r0 * (e.eye === "wide" ? 1.15 : 1);
+    if (e.eye === "happy") return `<path d="M${x - r} ${y + 2} Q${x} ${y - r * 1.25} ${x + r} ${y + 2}" stroke="${INK}" stroke-width="3.2" fill="none" stroke-linecap="round"/>`;
+    if (e.eye === "closed") return `<path d="M${x - r} ${y - 1} Q${x} ${y + r * .9} ${x + r} ${y - 1}" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+    const lid = e.eye === "soft" ? .62 : 0;
+    const top = y - r - 1 + lid * 2 * r;
+    const clip = lid ? `<clipPath id="${id}-${side}"><rect x="${x - r - 2}" y="${top}" width="${2 * r + 4}" height="${2 * r + 4}"/></clipPath>` : "";
+    const lidLine = lid ? `<path d="M${x - r - .5} ${top + 1} Q${x} ${top - 1} ${x + r + .5} ${top + 1}" stroke="${INK}" stroke-width="2.4" fill="none" stroke-linecap="round"/>` : "";
+    const pr = r * (e.eye === "wide" ? .48 : .58);
+    return `${clip}<g class="eye"${lid ? ` clip-path="url(#${id}-${side})"` : ""}>
+      <circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/>
+      <g class="pupil" data-r="${r - pr - .6}"><circle cx="${x}" cy="${y}" r="${pr}" fill="${INK}"/><circle cx="${x + pr * .38}" cy="${y - pr * .4}" r="${pr * .34}" fill="#fff"/></g>
+    </g>${lidLine}`;
+  }
+
+  function brow(e, side) {
+    const [x, y] = EYES[side];
+    const r = EYES.r0;
+    const [inner, outer] = browOffsets(e.brow, side);
+    const by = y - r - 6 - (e.eye === "wide" ? 2 : 0);
+    const xi = side === "l" ? x + r * .8 : x - r * .8;
+    const xo = side === "l" ? x - r * .8 : x + r * .8;
+    return `<path d="M${xo} ${by + outer} Q${x} ${by + Math.min(inner, outer) - 2.2} ${xi} ${by + inner}" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+  }
+
+  function mouth(e, id) {
+    const [x, y, w] = MOUTH;
+    const line = (d) => `<path d="${d}" stroke="${INK}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+    switch (e.mouth) {
+      case "smile": return line(`M${x - w / 2} ${y} Q${x} ${y + w * .45} ${x + w / 2} ${y}`);
+      case "soft": return line(`M${x - w * .3} ${y + 1} Q${x} ${y + w * .22} ${x + w * .3} ${y + 1}`);
+      case "calm": return line(`M${x - w * .22} ${y + 1} Q${x} ${y + w * .16} ${x + w * .22} ${y + 1}`);
+      case "hmm": return line(`M${x - w * .32} ${y + 2} Q${x} ${y + 2} ${x + w * .36} ${y - 2}`);
+      case "o": return `<ellipse cx="${x}" cy="${y + 2}" rx="${w * .17}" ry="${w * .22}" fill="${INK}"/>`;
+      default: {
+        const k = e.mouth === "open" ? 1.15 : 1;
+        const hw = (w / 2) * k, d = w * .8 * k;
+        const shape = `M${x - hw} ${y} Q${x} ${y + d * 1.25} ${x + hw} ${y} Z`;
+        return `<clipPath id="${id}-m"><path d="${shape}"/></clipPath>
+          <path d="${shape}" fill="#3a1626" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>
+          <g clip-path="url(#${id}-m)"><ellipse cx="${x}" cy="${y + d * .62}" rx="${hw * .5}" ry="${d * .22}" fill="#ff7a6b"/></g>`;
+      }
+    }
+  }
+
+  function fx(e) {
+    switch (e.fx) {
+      case "dots": return `<circle class="pop" cx="92" cy="26" r="2.6" fill="#eef4f7"/><circle class="pop" cx="100" cy="17" r="3.6" fill="#eef4f7"/><circle class="pop" cx="111" cy="7" r="5" fill="#eef4f7"/>`;
+      case "heart": return `<path class="floaty" d="M100 26 C94 20 96 13 100 16 C104 13 106 20 100 26Z" fill="#ff7a6b"/>`;
+      case "bang": return `<text class="pop" x="104" y="28" font-size="24" font-weight="700" fill="#f5b547" font-family="Segoe UI,sans-serif">!</text>`;
+      case "sparkles": {
+        const star = (x, y, s, c) => `<path class="twinkle" d="M${x} ${y - s} L${x + s * .28} ${y - s * .28} L${x + s} ${y} L${x + s * .28} ${y + s * .28} L${x} ${y + s} L${x - s * .28} ${y + s * .28} L${x - s} ${y} L${x - s * .28} ${y - s * .28}Z" fill="${c}"/>`;
+        return star(14, 26, 7, "#f5b547") + star(106, 18, 8, "#36c2b4") + star(110, 56, 5, "#7c6cf0");
+      }
+      case "confetti": {
+        const cols = ["#f5b547", "#36c2b4", "#ff7a6b", "#7c6cf0"];
+        return [[16, 8, 0], [34, 2, .5], [86, 4, .2], [104, 10, .9], [64, 0, 1.2], [10, 30, 1.4]]
+          .map(([x, y, d], i) => `<rect class="fall" x="${x}" y="${y}" width="4" height="7" rx="1" fill="${cols[i % 4]}" style="animation-delay:${d}s"/>`).join("");
+      }
+    }
+    return "";
+  }
+
+  // Accessories, drawn over the body (headband) or over the face (the rest).
+  const GEAR = {
+    headband: (id) => `<clipPath id="${id}-hb"><ellipse cx="60" cy="58" rx="36" ry="34"/></clipPath>
+      <g clip-path="url(#${id}-hb)"><rect x="20" y="34" width="80" height="8" fill="#f5b547"/><rect x="20" y="37" width="80" height="2" fill="#fff6dc"/></g>`,
+    glasses: () => `<g fill="none" stroke="#f5b547" stroke-width="2.2"><circle cx="45" cy="56" r="12.5"/><circle cx="75" cy="56" r="12.5"/>
+      <path d="M57.5 54 Q60 51 62.5 54"/><path d="M32.5 53 L25 50"/><path d="M87.5 53 L95 50"/></g>`,
+    star: () => `<path d="M60 104.5 L61.6 108.4 L65.8 108.6 L62.5 111.2 L63.7 115.2 L60 112.9 L56.3 115.2 L57.5 111.2 L54.2 108.6 L58.4 108.4Z" fill="#f5b547"/>`,
+    crown: () => `<path d="M47 22 L45 7 L53 14 L60 4 L67 14 L75 7 L73 22 Z" fill="#f5b547" stroke="#c98a1a" stroke-width="1"/>
+      <circle cx="60" cy="9" r="1.8" fill="#ff7a6b"/><circle cx="50" cy="15" r="1.4" fill="#36c2b4"/><circle cx="70" cy="15" r="1.4" fill="#36c2b4"/>`,
+  };
+
+  function render(name, gear = []) {
+    const e = EXPR[name] || EXPR.idle;
+    const id = `blint${++uid}`;
+    const wear = (g) => (gear.includes(g) ? GEAR[g](id) : "");
+    const cheeks = e.blush ? CHEEKS.map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="6" ry="3.6" fill="#ff7a6b" opacity="${e.blush * .5}"/>`).join("") : "";
+    return `<defs><linearGradient id="${id}-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3fd0c1"/><stop offset="1" stop-color="#7c6cf0"/></linearGradient></defs>
+      <g class="fxback">${e.fx === "ring" ? `<circle class="ring" cx="60" cy="62" r="54" fill="none" stroke="#36c2b4" stroke-width="2"/>` : ""}</g>
+      <g class="rig ${e.rig}">${body(id)}${wear("headband")}${cheeks}${brow(e, "l")}${brow(e, "r")}${eye(e, "l", id)}${eye(e, "r", id)}<g class="mouth">${mouth(e, id)}</g>${wear("glasses")}${wear("star")}${wear("crown")}</g>
+      <g class="fx">${fx(e)}</g>`;
+  }
+
+  const CSS = `
+    svg.blint{overflow:visible;display:block;flex:none}
+    svg.blint.talking .mouth{animation:blint-talk .18s ease-in-out infinite alternate}
+    @keyframes blint-talk{to{transform:scaleY(.45) translateY(2px)}}
+    svg.blint .mouth,svg.blint .eye,svg.blint .pupil,svg.blint .rig,svg.blint .fx *,svg.blint .fxback *{transform-box:fill-box;transform-origin:center}
+    svg.blint .eye{transition:transform .09s}
+    svg.blint.blink .eye{transform:scaleY(.08)}
+    svg.blint .pupil{transition:transform .35s cubic-bezier(.3,.7,.2,1)}
+    svg.blint .rig.breathe{animation:blint-breathe 3.2s ease-in-out infinite}
+    svg.blint .rig.slow{animation:blint-breathe 5.5s ease-in-out infinite}
+    svg.blint .rig.bounce{animation:blint-bounce .9s cubic-bezier(.3,.7,.3,1) 3}
+    svg.blint .rig.jump{animation:blint-jump 1s cubic-bezier(.3,.7,.3,1) 3;transform-origin:50% 100%}
+    svg.blint .rig.startle{animation:blint-startle .5s cubic-bezier(.2,.9,.3,1.4) 1}
+    @keyframes blint-breathe{50%{transform:translateY(-1.6px) scale(1.01)}}
+    @keyframes blint-bounce{40%{transform:translateY(-7px)}70%{transform:translateY(0)}}
+    @keyframes blint-jump{0%,100%{transform:translateY(0) scale(1,1)}20%{transform:scale(1.06,.92)}50%{transform:translateY(-10px) scale(.96,1.05)}}
+    @keyframes blint-startle{0%{transform:scale(.94)}60%{transform:scale(1.05) translateY(-3px)}}
+    svg.blint .fx .pop{animation:blint-pop 1.4s ease-in-out infinite}
+    svg.blint .fx .pop:nth-child(2){animation-delay:.2s}svg.blint .fx .pop:nth-child(3){animation-delay:.4s}
+    @keyframes blint-pop{0%,100%{opacity:.25;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
+    svg.blint .fx .floaty{animation:blint-floaty 2.2s ease-in-out infinite}
+    @keyframes blint-floaty{0%{opacity:0;transform:translateY(6px) scale(.8)}30%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
+    svg.blint .fx .twinkle{animation:blint-twinkle 1.2s ease-in-out infinite}
+    svg.blint .fx .twinkle:nth-child(2){animation-delay:.4s}svg.blint .fx .twinkle:nth-child(3){animation-delay:.8s}
+    @keyframes blint-twinkle{0%,100%{opacity:.2;transform:scale(.5)}50%{opacity:1;transform:scale(1.1) rotate(25deg)}}
+    svg.blint .fx .fall{animation:blint-fall 1.8s linear 2 both}
+    @keyframes blint-fall{0%{opacity:0;transform:translateY(-10px)}15%{opacity:1}100%{opacity:0;transform:translateY(40px) rotate(220deg)}}
+    svg.blint .fxback .ring{animation:blint-ring 5.5s ease-in-out infinite}
+    @keyframes blint-ring{0%,100%{opacity:.15;transform:scale(.86)}50%{opacity:.5;transform:scale(1.02)}}
+    @media (prefers-reduced-motion:reduce){svg.blint *{animation:none!important;transition:none!important}}`;
+
+  class Blint {
+    constructor(size = 48) {
+      this.el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      this.el.setAttribute("viewBox", "0 0 120 120");
+      this.el.setAttribute("class", "blint");
+      this.el.setAttribute("aria-hidden", "true");
+      this.el.style.width = this.el.style.height = `${size}px`;
+      this.dir = [0, 0];
+      this.expr = null;
+      this.gear = [];
+      this.set("idle");
+      if (!RM) this.blink();
+    }
+
+    /** Change the expression; the same one again keeps its running animation. */
+    set(name) {
+      if (name === this.expr) return this;
+      this.expr = name;
+      this.el.innerHTML = render(name, this.gear);
+      this.aim();
+      return this;
+    }
+
+    /** His mouth moves while the coach's voice speaks. */
+    talk(on) {
+      this.el.classList.toggle("talking", !!on);
+      return this;
+    }
+
+    /** What he wears: ids from the server's gear list. */
+    wear(gear) {
+      const next = [...gear].sort();
+      if (next.join() === this.gear.join()) return this;
+      this.gear = next;
+      const expr = this.expr;
+      this.expr = null;
+      return this.set(expr || "idle");
+    }
+
+    /** Look in a direction, x and y between -1 and 1. */
+    look(x, y) {
+      this.dir = [x, y];
+      this.aim();
+      return this;
+    }
+
+    /** Look at a point on the screen (client coordinates), e.g. a square of the board. */
+    lookAt(px, py) {
+      const box = this.el.getBoundingClientRect();
+      if (!box.width) return this;
+      const s = box.width / 120;
+      const dx = px - (box.left + 60 * s), dy = py - (box.top + EYES.l[1] * s), d = Math.hypot(dx, dy) || 1;
+      const m = Math.min(1, d / (box.width * 1.4));
+      return this.look((dx / d) * m, (dy / d) * m);
+    }
+
+    aim() {
+      const [x, y] = EXPR[this.expr]?.look || this.dir;
+      this.el.querySelectorAll(".pupil").forEach((p) => {
+        const r = Number(p.dataset.r);
+        p.style.transform = `translate(${x * r}px, ${y * r}px)`;
+      });
+    }
+
+    blink() {
+      setTimeout(() => {
+        this.el.classList.add("blink");
+        setTimeout(() => this.el.classList.remove("blink"), 130);
+        this.blink();
+      }, 2200 + Math.random() * 3800);
+    }
+  }
+
+  globalThis.ChessCoachAvatar = { Blint, CSS, EXPRESSIONS: Object.keys(EXPR) };
+})();
+
+</script>
+<script>
+// BlintChess's own symbols: one line drawing per chess idea, one stroke weight,
+// and an amber dot for the target. The same symbol stands for the same idea in
+// the card, the profile and the puzzles, until the player recognises a fork
+// before reading the word. Shared by the content scripts and the side panel.
+
+(() => {
+  const AMB = "#f5b547";
+  const line = (d, w = 3) => `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const dot = (cx, cy, r = 4) => `<circle class="acc" cx="${cx}" cy="${cy}" r="${r}" fill="${AMB}"/>`;
+  const ring = (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="currentColor" stroke-width="3"/>`;
+  const CROWN = "M10 34l-2-18 9 8 7-12 7 12 9-8-2 18z";
+
+  const DRAW = {
+    // tactics
+    fork: line("M24 42V24M24 24L12 10M24 24l12-14") + dot(12, 8) + dot(36, 8),
+    pin: line("M4 24h40") + ring(20, 24, 5) + dot(36, 24, 6) + line("M20 12v24"),
+    skewer: line("M4 24h38m-6-6l6 6-6 6") + dot(16, 24, 7) + ring(30, 24, 4),
+    discovered: `<rect x="6" y="18" width="10" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="3"/>` +
+      line("M11 12l6-6") + `<path d="M20 24h18" stroke="currentColor" stroke-width="3" stroke-dasharray="3 4" stroke-linecap="round"/>` + dot(42, 24),
+    hanging: line("M24 4v18M14 4h20") + dot(24, 30, 8) + `<path d="M18 42h12" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 4"/>`,
+    trapped: `<rect x="8" y="8" width="32" height="32" rx="6" fill="none" stroke="currentColor" stroke-width="3"/>` + line("M18 8v32M30 8v32") + dot(24, 24, 5),
+    threat: ring(24, 24, 15) + line("M24 2v10M24 36v10M2 24h10M36 24h10") + dot(24, 24),
+    mate: line(CROWN) + line("M10 40h28") + `<path class="acc" d="M17 19l14 14M31 19L17 33" stroke="${AMB}" stroke-width="3.5" stroke-linecap="round"/>`,
+    check: line(CROWN) + line("M10 40h28") + dot(38, 8, 4.5) + line("M38 1v2M45 8h-2M43 3l-1.5 1.5", 2.4),
+    intermezzo: line("M4 34h10M34 34h10M14 34c2-20 18-20 20 0") + dot(24, 15),
+    quiet: line("M4 28c6-8 10-8 16 0s10 8 16 0 6-4 8-2") + dot(44, 26, 3.5),
+    capture: line("M8 40L26 22M26 22h-9M26 22v9") + dot(32, 16, 8),
+    defense: line("M24 6l16 6v12c0 10-8 16-16 19-8-3-16-9-16-19V12z") + dot(24, 23),
+    trade: line("M8 16h28l-6-6M40 32H12l6 6") + dot(24, 24, 3.5),
+    promotion: line("M24 42V14M16 22l8-8 8 8") + dot(24, 7, 4.5),
+    zugzwang: line("M14 6h20M14 42h20M16 6c0 12 16 12 16 18s-16 6-16 18M32 6c0 12-16 12-16 18s16 6 16 18") + dot(24, 24, 3.5),
+    seventh: `<path d="M8 18h12v-4h-2v-4h3v3h2v-3h3v3h2v-3h3v4h-2v4h12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>` +
+      line("M6 30h36") + dot(14, 38, 3.5) + dot(34, 38, 3.5),
+    pawn: `<circle cx="24" cy="14" r="6" fill="${AMB}" class="acc"/>` + line("M15 40c0-10 4-14 9-16 5 2 9 6 9 16zM11 42h26"),
+    // the review's chapters and other moments
+    eye: line("M4 24c8-12 32-12 40 0-8 12-32 12-40 0z") + dot(24, 24, 5),
+    bolt: line("M28 4L12 28h12l-4 16 16-26H24z") + dot(40, 8, 3.5),
+    star: line("M24 5l5.6 11.4 12.6 1.8-9.1 8.9 2.2 12.5L24 33.7l-11.3 5.9 2.2-12.5-9.1-8.9 12.6-1.8z") + dot(24, 24, 3.5),
+    rewind: line("M24 12L10 24l14 12zM40 12L26 24l14 12z") + dot(8, 24, 3),
+    repeat: line("M36 16a14 14 0 1 0 2 12M36 7v9h-9") + dot(24, 24, 3.5),
+    flag: line("M12 44V6M12 8h24l-6 7 6 7H12") + dot(12, 44, 3),
+  };
+
+  // Every motif, lesson category and replay pattern the server names, to a symbol.
+  const MOTIF = {
+    mate: "mate", double_check: "check", discovered_check: "check", check: "check", fork: "fork", pin: "pin",
+    skewer: "skewer", discovered_attack: "discovered", intermezzo: "intermezzo", capture: "capture", threat: "threat",
+    prophylaxis: "defense", defense: "defense", unpin: "pin", quiet: "quiet", zugzwang: "zugzwang",
+    queen_trade: "trade", rooks_on_second: "seventh", promotion: "promotion",
+  };
+  const PATTERN = {
+    mate: "mate", fork: "fork", hanging: "hanging", check: "check", quiet: "quiet", trapped: "trapped",
+    threat: "threat", pawn: "pawn", other: "eye",
+  };
+  const category = (c) => (c === "missed:forcing" ? "bolt" : c === "missed:quiet" ? "quiet" : PATTERN[String(c).split(":")[1]] || "eye");
+
+  /** Inline SVG markup for a symbol, sized in em by default so it follows the text. */
+  function svg(key, { size = "1.15em", label = "" } = {}) {
+    const body = DRAW[key] || DRAW.eye;
+    const a11y = label ? `role="img" aria-label="${label.replace(/"/g, "&quot;")}"` : 'aria-hidden="true"';
+    return `<svg class="sigil" viewBox="0 0 48 48" width="${size}" height="${size}" ${a11y}>${body}</svg>`;
+  }
+
+  globalThis.ChessCoachSigils = {
+    svg,
+    motif: (m) => MOTIF[m] || "eye",
+    pattern: (p) => PATTERN[p] || "eye",
+    category,
+    keys: Object.keys(DRAW),
+  };
+})();
+
+</script>
+<script>
+(() => {
+  const Av = globalThis.ChessCoachAvatar, S = globalThis.ChessCoachSigils;
+  document.head.insertAdjacentHTML("beforeend", `<style>${Av.CSS}</style>`);
+  const FEN = "r4rk1/ppqbb1pp/2np1pn1/2p5/2PP4/1PN2NP1/PB1Q1PBP/R3R1K1";
+  const GLYPH = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+  const HL = new Set(["d4", "e3"]);
+  function board(size) {
+    const el = document.createElement("div");
+    el.className = "sq-board";
+    el.style.cssText = `width:${size}px;height:${size}px`;
+    FEN.split("/").forEach((row, r) => row.replace(/\d/g, (n) => ".".repeat(+n)).split("").forEach((ch, f) => {
+      const sq = "abcdefgh"[f] + (8 - r);
+      el.insertAdjacentHTML("beforeend", `<i class="${(r + f) % 2 ? "d" : "l"}${ch === "." ? "" : ch === ch.toUpperCase() ? " w" : " b"}${HL.has(sq) ? " hl" : ""}" style="font-size:${size / 8 * .78}px">${ch === "." ? "" : GLYPH[ch]}</i>`);
+    }));
+    return el;
+  }
+  const WP = [.5,.52,.5,.53,.51,.55,.54,.52,.56,.55,.57,.58,.6,.58,.62,.6,.63,.61,.64,.62,.66,.68,.7,.67,.72,.66,.6,.58,.62,.64,.61,.66,.62,.6,.63,.58,.62,.65,.6,.62,.66,.7,.68,.72,.66,.7,.62,.6,.55,.58,.62,.66,.7,.68,.74,.96];
+  function beat(w, h, upto = WP.length - 1) {
+    const n = WP.length - 1, X = (i) => i * (w / n), Y = (v) => 6 + (1 - v) * (h - 12);
+    const pts = WP.slice(0, upto + 1).map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><defs><linearGradient id="bg${w}" x1="0" x2="1"><stop offset="0" stop-color="#36c2b4"/><stop offset="1" stop-color="#f5b547"/></linearGradient>
+      <filter id="bf${w}" x="-5%" y="-40%" width="110%" height="180%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <line x1="0" x2="${w}" y1="${Y(.5)}" y2="${Y(.5)}" stroke="rgba(255,255,255,.15)" stroke-dasharray="4 5"/>
+      <polyline points="${pts}" fill="none" stroke="url(#bg${w})" stroke-width="2.6" stroke-linejoin="round" filter="url(#bf${w})"/>
+      <circle cx="${X(upto)}" cy="${Y(WP[upto])}" r="5" fill="#f5b547" filter="url(#bf${w})"/></svg>`;
+  }
+  const CH = [["flag", "פתיחה"], ["eye", "התמונה"], ["threat", "ההכרעה"], ["fork", "רנטגן"], ["bolt", "תורך"], ["star", "הטוב"], ["flag", "לזכור"]];
+  const NOW = 3;
+  const chapters = (big = true) => CH.map(([k, label], i) =>
+    `<span class="chapter ${i < NOW ? "done" : i === NOW ? "now" : ""}"><i>${S.svg(k)}</i>${big ? label : ""}</span>`).join("");
+  const tok = (n, san, key = false) => {
+    const p = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘" }[san[0]];
+    return `<span class="tok${key ? " key" : ""}"><span class="n">${n}</span>${p ? `<span>${p}</span>` : ""}${san}</span>`;
+  };
+  const MOVES = [["22.", "Rfe1"], ["", "Bd7"], ["23.", "Bb2"], ["", "Rf7"], ["24.", "Nf3"], ["", "Raf8"], ["25.", "Re3"], ["", "Ne7"],
+    ["26.", "d4"], ["", "cxd4"], ["27.", "Nxd4"], ["", "Nc6"], ["28.", "Rxe7", true], ["", "Bxe7"], ["29.", "Nxc6"], ["", "Qxc6"]];
+  const pin = (n, x, y) => `<span class="pin" style="left:${x}px;top:${y}px">${n}</span>`;
+
+  // ---------- laptop ----------
+  const desk = document.getElementById("desk");
+  const NAV = 170, B = { x: 380, y: 150, s: 600 };
+  desk.innerHTML = `<div class="site-nav" style="width:${NAV}px"><small>הסרגל של chess.com נשאר</small>${"<span></span>".repeat(9)}</div>
+    <div class="night" style="left:${NAV}px;top:0;right:0;bottom:0"></div>`;
+  const b = board(B.s); b.style.left = `${B.x}px`; b.style.top = `${B.y}px`; desk.append(b);
+  desk.insertAdjacentHTML("beforeend", `
+    <div class="frame-glow" style="left:${B.x - 2}px;top:${B.y - 2}px;width:${B.s + 4}px;height:${B.s + 4}px"></div>
+    <div class="chapters" style="left:${B.x}px;top:28px;width:${B.s}px">${chapters()}</div>
+    <div class="beat" style="left:${B.x}px;top:84px;width:${B.s}px;height:52px">${beat(B.s, 52)}</div>
+    <div class="evalbar" style="left:${NAV + 80}px;top:${B.y}px;width:30px;height:${B.s}px"><i style="height:96%"></i><b style="bottom:10px">96</b></div>
+    <div class="ribbon" style="left:${B.x}px;top:${B.y + B.s + 24}px;width:${B.s}px">
+      <span class="navbtn">◀</span><div class="moves">${MOVES.slice(6, 15).map(([n, s, k]) => tok(n, s, k)).join("")}</div><span class="navbtn go">▶</span></div>
+    <div class="column" style="left:${B.x + B.s + 40}px;top:28px;width:${1440 - (B.x + B.s + 40) - 36}px">
+      <div class="who"><span id="deskFace"></span><div><b>BlintChess</b><span>בלינט, המאמן שלך</span></div></div>
+      <div class="bubble">
+        <div class="tagline">${S.svg("fork")}ראיית רנטגן · מסע 28</div>
+        <p class="say">כאן זה התהפך: ${tok("", "Rxe7")} מוריד את ההגנה מ-d5, ופתאום כל הקו פתוח.</p>
+        <ul class="facts"><li>${S.svg("fork")}<span>הצריח לוקח את הפרש ופותח את הטור e.</span></li>
+          <li>${S.svg("threat")}<span>הסיכוי שלך קופץ מ-62% ל-96%.</span></li></ul>
+      </div>
+      <div class="row"><button class="cta" type="button">נסה למצוא את זה בעצמך</button><button class="ghost" type="button">♞ שחק את הרגע מחדש</button></div>
+    </div>
+    ${pin(1, B.x + B.s - 14, B.y + B.s - 14)}${pin(2, B.x - 14, 22)}${pin(3, NAV + 66, B.y - 14)}${pin(4, B.x - 14, B.y + B.s + 22)}${pin(5, B.x + B.s + 26, 22)}`);
+  document.getElementById("deskFace").append(new Av.Blint(84).set("surprised").el);
+
+  // ---------- phones ----------
+  function phone(id, sheetH, scene) {
+    const el = document.getElementById(id);
+    const W = 390, top = 64, bs = W;
+    el.innerHTML = `<div class="topstrip"><div class="mini-rail">${CH.map(([k], i) => `<i class="${i < NOW ? "done" : i === NOW ? "now" : ""}">${S.svg(k)}</i>`).join("")}<small>96%</small></div>
+      <div class="beat" style="position:relative;height:22px">${beat(W - 24, 22)}</div></div>`;
+    const bd = board(bs); bd.style.left = "0px"; bd.style.top = `${top}px`; el.append(bd);
+    el.insertAdjacentHTML("beforeend", `<div class="sheet" style="height:${sheetH}px"><div class="roll"></div><span class="peek" id="${id}Face"></span><div class="grab"></div><div class="sheet-body">${scene}</div></div>`);
+    document.getElementById(`${id}Face`).append(new Av.Blint(64).set(sheetH < 400 ? "surprised" : "idle").el);
+  }
+  phone("phoneA", 780 - 64 - 390 + 40, `<div class="tagline">${S.svg("fork")}ראיית רנטגן</div>
+    <p class="say">${tok("", "Rxe7")} פותח את כל הקו.</p><div class="row"><button class="cta" type="button">הבא</button><button class="ghost" type="button">◀</button></div>`);
+  phone("phoneB", 470, `<div class="tagline" style="color:#36c2b4">${S.svg("eye")}התמונה הגדולה · מסע 28</div>
+    <p class="say">מה קורה בעמדה</p><ul class="facts">
+      <li>${S.svg("hanging")}<span>הפרש של היריב ב-e7 מותקף ולא מוגן מספיק.</span></li>
+      <li>${S.svg("discovered")}<span>הטור e עומד להיפתח לצריחים שלך.</span></li>
+      <li>${S.svg("star")}<span>התוכנית: לזכות בחומר. הקו של המנוע (Rxe7 Bxe7 Nxc6) משנה את מאזן החומר ב-3 לטובתך.</span></li></ul>
+    <button class="cta" type="button">ועכשיו לרגע עצמו ▶</button>`);
+
+  // ---------- scale the fixed-size mockups to their frames ----------
+  const fit = () => [["deskFit", 1440], ["phoneAFit", 390], ["phoneBFit", 390]].forEach(([id, w]) => {
+    const f = document.getElementById(id);
+    f.firstElementChild.style.transform = `scale(${f.clientWidth / w})`;
+  });
+  addEventListener("resize", fit);
+  fit();
+})();
+</script>

@@ -1,0 +1,740 @@
+<title>שפת העיצוב של BlintChess</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Secular+One&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: one living card as the hero, then each principle as a working specimen beside a short rule, then the build plan. */
+/* A deliberately single, dark look ("night study"): the coach's own world, quiet so the board stays the brightest thing. */
+@property --a1 { syntax: "<color>"; inherits: true; initial-value: #36c2b4; }
+@property --a2 { syntax: "<color>"; inherits: true; initial-value: #7c6cf0; }
+@property --a3 { syntax: "<color>"; inherits: true; initial-value: #12324a; }
+:root{
+  color-scheme:dark;
+  --ink:#070d14; --panel:#0d1720; --panel-2:#132230; --line:#22384a; --text:#eef4f7; --muted:#8fa6b5;
+  --teal:#36c2b4; --violet:#7c6cf0; --amber:#f5b547; --coral:#ff7a6b;
+  --light-sq:#c9d4db; --dark-sq:#5b7183;
+  --display:"Secular One","Assistant",system-ui,sans-serif;
+  --body:"Assistant","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--text);font:16px/1.65 var(--body)}
+.page{max-width:1120px;margin:0 auto;padding-block:36px 72px;padding-inline:16px;display:grid;gap:56px}
+.eyebrow{font:700 12px/1 var(--mono);letter-spacing:.14em;color:var(--teal)}
+h1{font:400 clamp(32px,5.4vw,56px)/1.05 var(--display);margin:12px 0 10px;text-wrap:balance}
+h2{font:400 clamp(24px,3vw,32px)/1.15 var(--display);margin:0 0 6px;text-wrap:balance}
+.lede{color:var(--muted);max-width:60ch;margin:0;font-size:17px}
+.muted{color:var(--muted)}
+p{margin:0}
+.san{font:700 .92em var(--mono);color:#fff;unicode-bidi:isolate;direction:ltr}
+button{font:inherit}
+.chipbtn{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 14px;cursor:pointer;font-weight:600;font-size:14px}
+.chipbtn[aria-pressed="true"]{border-color:var(--a1, var(--teal));box-shadow:inset 0 0 0 1px var(--a1, var(--teal))}
+.chipbtn:focus-visible,.cta:focus-visible,.ghost:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+
+/* ---------- hero ---------- */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:40px;align-items:center}
+@media (max-width:880px){.hero{grid-template-columns:1fr}}
+.hero-copy{display:grid;gap:18px;align-content:start}
+.moods{display:grid;gap:8px}
+.moods small{color:var(--muted)}
+
+/* ---------- the living card ---------- */
+.card{position:relative;isolation:isolate;border-radius:22px;overflow:hidden;border:1px solid rgba(255,255,255,.08);
+  background:var(--ink);min-height:540px;display:flex;flex-direction:column;
+  box-shadow:0 30px 80px -30px rgba(0,0,0,.9),0 0 0 1px rgba(124,108,240,.12);
+  transition:--a1 1.4s ease,--a2 1.4s ease,--a3 1.4s ease}
+.card::before{content:"";position:absolute;inset:-30%;z-index:-2;
+  background:radial-gradient(40% 35% at 25% 20%,var(--a1),transparent 70%),
+             radial-gradient(45% 40% at 80% 30%,var(--a2),transparent 70%),
+             radial-gradient(60% 50% at 50% 90%,var(--a3),transparent 75%);
+  opacity:.55;filter:blur(30px);animation:drift 18s ease-in-out infinite alternate}
+.card::after{content:"";position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(180deg,rgba(7,13,20,.35),rgba(7,13,20,.86) 42%,rgba(7,13,20,.94));}
+@keyframes drift{0%{transform:translate(0,0) rotate(0)}50%{transform:translate(4%,-3%) rotate(6deg)}100%{transform:translate(-3%,4%) rotate(-4deg)}}
+.grain{position:absolute;inset:0;z-index:-1;opacity:.07;pointer-events:none;
+  background-image:radial-gradient(rgba(255,255,255,.7) .5px,transparent .6px);background-size:3px 3px}
+.card-head{display:flex;align-items:center;gap:12px;padding:16px 18px 8px}
+.card-head .brand{display:grid;line-height:1.15}
+.card-head b{font:700 15px var(--body)}
+.card-head span{font-size:12px;color:var(--muted)}
+.rail{margin-inline-start:auto;display:flex;gap:6px;direction:ltr}
+.rail i{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;color:rgba(238,244,247,.35);background:rgba(255,255,255,.04)}
+.rail i.done{color:rgba(238,244,247,.7)}
+.rail i.now{color:#071018;background:linear-gradient(135deg,var(--a1),var(--a2));box-shadow:0 0 14px -2px var(--a1)}
+.rail svg{width:15px;height:15px}
+.card-body{padding:12px 22px 22px;display:grid;gap:14px;align-content:start;flex:1}
+.tagline{font:700 11.5px/1 var(--mono);letter-spacing:.16em;color:var(--a1);text-transform:uppercase;display:flex;align-items:center;gap:8px}
+.tagline svg{width:16px;height:16px}
+.say{font:400 26px/1.3 var(--display);min-height:2.6em;text-wrap:balance}
+.caret{display:inline-block;width:2px;height:1em;background:var(--a1);vertical-align:-.12em;margin-inline-start:2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.tok{display:inline-flex;align-items:center;gap:4px;direction:ltr;unicode-bidi:isolate;font:700 .78em/1 var(--mono);
+  padding:4px 8px 5px;border-radius:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;vertical-align:.08em;
+  animation:tokpop .35s cubic-bezier(.2,1.4,.4,1) both}
+.tok .pc{font:400 1.25em/1 "Segoe UI Symbol","Noto Sans Symbols 2",serif;color:var(--a1)}
+@keyframes tokpop{from{transform:scale(.6);opacity:0}}
+.facts{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:15px}
+.facts li{display:flex;gap:10px;align-items:flex-start;opacity:0;transform:translateY(6px);transition:opacity .45s,transform .45s}
+.facts.show li{opacity:1;transform:none}
+.facts.show li:nth-child(2){transition-delay:.08s}.facts.show li:nth-child(3){transition-delay:.16s}
+.facts svg{flex:none;width:18px;height:18px;margin-top:3px;color:var(--a1)}
+.cta{border:0;border-radius:12px;padding:12px 18px;font-weight:700;cursor:pointer;color:#071018;
+  background:linear-gradient(135deg,var(--a1),var(--a2));justify-self:start;position:relative;overflow:hidden}
+.cta::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);transform:translateX(-120%);animation:sheen 3.2s ease-in-out infinite 1s}
+@keyframes sheen{60%,100%{transform:translateX(120%)}}
+.card-foot{padding:10px 18px;border-top:1px solid rgba(255,255,255,.06);font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between}
+.pulse-wrap{padding:0 18px}
+.pulse-wrap svg{display:block;width:100%;height:auto;direction:ltr}
+
+/* ---------- specimens ---------- */
+.principle{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:32px;align-items:start;border-top:1px solid var(--line);padding-top:32px}
+@media (max-width:880px){.principle{grid-template-columns:1fr}}
+.principle .rule{display:grid;gap:10px}
+.principle ul{margin:0;padding-inline-start:18px;display:grid;gap:4px;color:var(--muted);font-size:15px}
+.specimen{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;display:grid;gap:16px;min-width:0}
+.kicker{font:700 12px/1 var(--mono);letter-spacing:.12em;color:var(--amber)}
+
+/* typewriter vs at once */
+.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:600px){.compare{grid-template-columns:1fr}}
+.pane{border-radius:14px;padding:16px;background:var(--ink);border:1px solid var(--line);display:grid;gap:8px;align-content:start;min-height:170px}
+.pane h4{margin:0;font:700 12px/1 var(--mono);letter-spacing:.1em;color:var(--muted)}
+.pane .say{font-size:20px;min-height:3.9em}
+.ghost{border:1px solid var(--line);background:var(--panel-2);color:var(--text);border-radius:10px;padding:8px 12px;cursor:pointer;font-weight:600}
+
+/* sigils */
+.sigils{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.sigil{display:grid;justify-items:center;gap:8px;padding:16px 8px 14px;border-radius:14px;background:var(--ink);border:1px solid var(--line);text-align:center;cursor:default;transition:border-color .2s,transform .2s}
+.sigil:hover{border-color:var(--teal);transform:translateY(-2px)}
+.sigil svg{width:44px;height:44px;color:var(--text);overflow:visible}
+.sigil:hover .acc{animation:accpulse 1s ease-in-out infinite}
+@keyframes accpulse{50%{opacity:.4}}
+.sigil b{font-size:15px}
+.sigil small{font:500 11px/1.2 var(--mono);color:var(--muted);direction:ltr}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 12px 5px 10px;border-radius:999px;font-size:13px;font-weight:700;
+  background:rgba(54,194,180,.1);border:1px solid rgba(54,194,180,.35);color:#bff1ea}
+.chip svg{width:16px;height:16px}
+
+/* analysis that shows real work */
+.work{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);gap:20px;align-items:center}
+@media (max-width:600px){.work{grid-template-columns:1fr}}
+.scan{position:relative;aspect-ratio:1;max-width:200px;width:100%;border-radius:10px;overflow:hidden;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr)}
+.scan i{display:grid;place-items:center;font:normal 17px/1 "Segoe UI Symbol","Noto Sans Symbols 2",serif}
+.scan i.l{background:var(--light-sq)}.scan i.d{background:var(--dark-sq)}
+.scan i.w{color:#fbfbf8;text-shadow:0 0 1px #111,0 0 1px #111}.scan i.b{color:#10151a}
+.beam{position:absolute;inset-inline:0;height:28%;top:-30%;background:linear-gradient(180deg,transparent,rgba(54,194,180,.45),rgba(124,108,240,.25),transparent);
+  mix-blend-mode:screen;animation:scan 2.4s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes scan{to{top:100%}}
+.shimmer{font:700 15px/1.4 var(--body);background:linear-gradient(90deg,var(--muted) 0%,#fff 45%,var(--muted) 60%);background-size:200% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:shim 2.2s linear infinite}
+@keyframes shim{from{background-position:120% 0}to{background-position:-80% 0}}
+.beat svg{width:100%;height:auto;display:block;direction:ltr}
+
+/* moments of gold */
+.gold-wrap{display:grid;gap:14px;justify-items:start}
+.gold{position:relative;display:inline-flex;align-items:center;gap:10px;padding:12px 18px;border-radius:14px;
+  background:linear-gradient(135deg,#2b2210,#1a1508);border:1px solid rgba(245,181,71,.45);font-weight:700;overflow:hidden}
+.gold .gtext{background:linear-gradient(100deg,#f5b547 0%,#fff3cf 40%,#f5b547 60%,#c98a1a 100%);background-size:220% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:shim 2.6s linear infinite}
+.gold svg{width:22px;height:22px;color:var(--amber)}
+.burst{position:absolute;pointer-events:none;inset:0}
+.burst i{position:absolute;left:50%;top:50%;width:6px;height:6px;border-radius:2px;opacity:0}
+.burst.go i{animation:fly .9s cubic-bezier(.2,.8,.3,1) forwards}
+@keyframes fly{0%{opacity:1;transform:translate(-50%,-50%) rotate(0)}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) rotate(200deg)}}
+
+/* launcher orb */
+.orbs{display:flex;gap:28px;flex-wrap:wrap;align-items:center}
+.orb{position:relative;width:76px;height:76px;border-radius:50%;display:grid;place-items:center;
+  background:conic-gradient(var(--teal) calc(var(--p,0)*1%),rgba(255,255,255,.08) 0);transition:--p .2s}
+.orb::before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--ink)}
+.orb > *{position:relative}
+.orb.ready{background:conic-gradient(from 0deg,var(--teal),var(--violet),var(--amber),var(--teal));animation:spin 4s linear infinite}
+.orb.ready > *{animation:counter 4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes counter{to{transform:rotate(-360deg)}}
+.orb-label{display:grid;gap:2px}
+.orb-label b{font-size:15px}
+
+/* plan */
+.plan{width:100%;border-collapse:collapse;font-size:15px}
+.plan th,.plan td{text-align:start;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.plan th{font:700 12px/1 var(--mono);letter-spacing:.1em;color:var(--muted)}
+.plan td:first-child{font:700 13px var(--mono);color:var(--teal);white-space:nowrap}
+.table-wrap{overflow-x:auto}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+
+<main class="page" dir="rtl">
+  <header>
+    <div class="eyebrow">CHESSCOACH · שפת עיצוב</div>
+    <h1>הלוח הוא הבמה. בלינט הוא המאמן שעומד לידה.</h1>
+    <p class="lede">שישה עקרונות שהופכים את התוסף למשהו שמזהים במבט אחד: כרטיס שנושם עם מצב הרוח של המשחק, בלינט שמדבר, סמלים משלנו לכל רעיון בשחמט, המתנה שמראה עבודה אמיתית, רגעי זהב, וכפתור שמראה שהמאמן עובד.</p>
+  </header>
+
+  <!-- 1. the living card -->
+  <section class="hero" aria-labelledby="h-live">
+    <div class="hero-copy">
+      <div class="kicker">01 · כרטיס חי</div>
+      <h2 id="h-live">הכרטיס משנה אור לפי הרגע</h2>
+      <p class="muted">מאחורי הכרטיס זורמת "זוהר" עדין של שלושה צבעים, והוא מחליף גוון בהתאם לסיפור: טורקיז כשהעמדה שקטה, סגול כשהמנוע חושב, ענבר ברגע ההכרעה, זהב כשמצאת את המסע. הלוח של chess.com נשאר הדבר הכי בהיר על המסך.</p>
+      <div class="moods">
+        <div class="row" id="moods"></div>
+        <small id="moodNote"></small>
+      </div>
+    </div>
+    <article class="card" id="card" aria-live="polite">
+      <div class="grain"></div>
+      <div class="card-head">
+        <span id="heroFace"></span>
+        <div class="brand"><b>BlintChess</b><span>בלינט, המאמן שלך</span></div>
+        <div class="rail" id="rail" aria-label="פרקי הסקירה"></div>
+      </div>
+      <div class="pulse-wrap"><svg id="heroPulse" viewBox="0 0 320 64" role="img" aria-label="סיכויי הניצחון שלך"></svg></div>
+      <div class="card-body">
+        <div class="tagline" id="heroTag"></div>
+        <p class="say" id="heroSay"></p>
+        <ul class="facts" id="heroFacts"></ul>
+        <button class="cta" id="heroCta" type="button"></button>
+      </div>
+      <div class="card-foot"><span>תוסף חיצוני · לא חלק מ-chess.com</span><span class="san">5...Qc7 6.Nd5</span></div>
+    </article>
+  </section>
+
+  <!-- 2. typewriter for Blint, facts at once -->
+  <section class="principle" aria-labelledby="h-type">
+    <div class="rule">
+      <div class="kicker">02 · בלינט מדבר, העובדות מופיעות</div>
+      <h2 id="h-type">מכונת כתיבה רק למשפט של בלינט</h2>
+      <p class="muted">המשפט הראשי של בלינט נכתב אות אחר אות, עם עצירה קצרה אחרי פסיק ונקודה, ומסעים קופצים פנימה כאסימון שלם. כל השאר מופיע בבת אחת, כי לא מחכים לעובדות.</p>
+      <ul>
+        <li>עד שני משפטים, בערך שנייה וחצי.</li>
+        <li>לחיצה מסיימת מיד. מי שביקש פחות תנועה מקבל הכול בבת אחת.</li>
+        <li>הקול של בלינט מסונכרן לאותו קצב.</li>
+      </ul>
+    </div>
+    <div class="specimen">
+      <div class="compare">
+        <div class="pane"><h4>מכונת כתיבה · בלינט</h4><p class="say" id="twA"></p></div>
+        <div class="pane"><h4>בבת אחת · עובדות</h4><p class="say" id="twB"></p></div>
+      </div>
+      <div class="row"><button class="ghost" id="twReplay" type="button">↻ שוב</button><span class="muted" style="font-size:14px">אותו משפט, שני טיפולים. המסעים הם אסימונים, לא אותיות.</span></div>
+    </div>
+  </section>
+
+  <!-- 3. sigils -->
+  <section class="principle" aria-labelledby="h-sig">
+    <div class="rule">
+      <div class="kicker">03 · שפה של סמלים</div>
+      <h2 id="h-sig">סמל משלנו לכל רעיון בשחמט</h2>
+      <p class="muted">אימוג'י ואייקונים כלליים נראים כמו כל אפליקציה. לכל מוטיב יש סמל קווי אחד, בעובי אחיד, עם נקודת ענבר שמסמנת את המטרה. אותו סמל מופיע בצ'יפים, בפרקי הסקירה, בפרופיל ובפאזלים, עד שהשחקן מזהה מזלג לפני שהוא קורא את המילה.</p>
+    </div>
+    <div class="specimen">
+      <div class="sigils" id="sigils"></div>
+      <div class="chips" id="sigilChips" aria-label="כך הם נראים כצ'יפים"></div>
+    </div>
+  </section>
+
+  <!-- 4. waiting that shows work -->
+  <section class="principle" aria-labelledby="h-work">
+    <div class="rule">
+      <div class="kicker">04 · המתנה שמראה עבודה</div>
+      <h2 id="h-work">לא ספינר: Stockfish עובר על המשחק מולך</h2>
+      <p class="muted">במקום עיגול מסתובב, קרן עוברת על לוח קטן, והדופק של סיכויי הניצחון מצטייר מסע אחרי מסע בזמן שהמנוע מנתח. 20 השניות נהפכות לתצוגה מקדימה של הסיפור, והשורה המנצנצת אומרת בדיוק מה קורה.</p>
+      <ul><li>דורש מהשרת לדווח התקדמות לפי מסע (קיים כבר כ-stage, צריך מספר).</li></ul>
+    </div>
+    <div class="specimen">
+      <div class="work">
+        <div class="scan" id="scan"><div class="beam"></div></div>
+        <div style="display:grid;gap:10px;min-width:0">
+          <p class="shimmer" id="workText">Stockfish בודק מסע 1 מתוך 38…</p>
+          <div class="beat"><svg id="workBeat" viewBox="0 0 320 70" role="img" aria-label="דופק הניצחון מתמלא בזמן הניתוח"></svg></div>
+          <p class="muted" style="font-size:13px">נתוני דוגמה: משחק של 38 מסעים.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. moments of gold -->
+  <section class="principle" aria-labelledby="h-gold">
+    <div class="rule">
+      <div class="kicker">05 · רגעי זהב</div>
+      <h2 id="h-gold">זהב שמור לשיפור אמיתי</h2>
+      <p class="muted">הניצוץ הזהוב והפיצוץ הקטן מופיעים רק בשלושה רגעים: מצאת את המסע, עמדת במשימה, בלינט קיבל אביזר. אם הזהב מופיע בכל מקום, הוא מפסיק להיות פרס.</p>
+    </div>
+    <div class="specimen">
+      <div class="gold-wrap">
+        <div class="gold" id="gold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.6 6.3L21 9l-5 4.4L17.5 20 12 16.6 6.5 20 8 13.4 3 9l6.4-.7z" fill="currentColor"/></svg>
+          <span class="gtext">המשימה הושלמה: משחק בלי מזלג נגדך</span><div class="burst" id="burst"></div></div>
+        <button class="ghost" id="goldBtn" type="button">✦ הפעל את הרגע</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. the launcher -->
+  <section class="principle" aria-labelledby="h-orb">
+    <div class="rule">
+      <div class="kicker">06 · כפתור חי</div>
+      <h2 id="h-orb">בלינט בעיגול שמראה התקדמות</h2>
+      <p class="muted">הכפתור הצף הופך לעיגול עם בלינט בפנים. טבעת הטורקיז מתמלאת בזמן הניתוח, ובסיומו היא מסתובבת בצבעי המותג עד שפותחים. כך רואים שהמאמן עובד גם בלי לפתוח אותו.</p>
+    </div>
+    <div class="specimen">
+      <div class="orbs">
+        <div class="row" style="gap:12px"><div class="orb" id="orbA"><span id="orbFaceA"></span></div><div class="orb-label"><b>מנתח</b><span class="muted" id="orbPct">0%</span></div></div>
+        <div class="row" style="gap:12px"><div class="orb ready"><span id="orbFaceB"></span></div><div class="orb-label"><b>מוכן</b><span class="muted">לחיצה פותחת את הסקירה</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- the plan -->
+  <section class="principle" aria-labelledby="h-plan" style="grid-template-columns:1fr">
+    <div class="rule">
+      <div class="kicker">תוכנית בנייה</div>
+      <h2 id="h-plan">ארבעה שלבים, כל אחד שלם בפני עצמו</h2>
+    </div>
+    <div class="table-wrap">
+      <table class="plan">
+        <thead><tr><th>שלב</th><th>מה</th><th>איפה בקוד</th></tr></thead>
+        <tbody>
+          <tr><td>שלב 1</td><td>טוקנים של צבע ומרווח, הגופנים ארוזים בתוך התוסף (בלי תלות באינטרנט), הכרטיס החי עם הזוהר לפי מצב הרוח, מכונת הכתיבה לבלינט ואסימוני מסעים</td><td><span class="san">content.js</span>, <span class="san">fonts/</span>, <span class="san">manifest.json</span></td></tr>
+          <tr><td>שלב 2</td><td>סט הסמלים: 10 סמלים, צ'יפים, פרקי הסקירה בראש הכרטיס, והפרופיל והפאזלים עוברים אליהם</td><td><span class="san">sigils.js</span>, <span class="san">sidepanel.*</span></td></tr>
+          <tr><td>שלב 3</td><td>המתנה שמראה עבודה: התקדמות לפי מסע מהשרת, קרן סריקה ודופק שמתמלא; הכפתור הצף עם טבעת התקדמות</td><td><span class="san">server.py</span>, <span class="san">analysis.py</span>, <span class="san">content.js</span></td></tr>
+          <tr><td>שלב 4</td><td>רגעי זהב, מעברים בין סצנות (החלקה ורקע שמתחלף), וליטוש לפי מה שתראה על chess.com</td><td><span class="san">content.js</span>, <span class="san">avatar.js</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">תמיד: הכול מכבד "פחות תנועה" במערכת, עובד מימין לשמאל ומשמאל לימין, ולא מופיע בזמן משחק.</p>
+  </section>
+</main>
+
+<script>
+// Blint, the coach's face: a round knight drawn in SVG, with eyes, brows and
+// a mouth that change with the moment (thinking while Stockfish works, gentle
+// after a loss, surprised at the decisive move, cheering when you find it),
+// and eyes that look at the square the coach is talking about.
+//
+// He wears what the player earned by real improvement (gear.py on the
+// server): glasses, a headband, a star on his collar, a crown.
+//
+// No images and no libraries: a few kilobytes of SVG that live in the card's
+// shadow DOM. Concept and the other candidates: docs/coach-avatars.html.
+
+(() => {
+  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let uid = 0;
+
+  const EXPR = {
+    idle:      { eye: "open",   brow: "neutral", mouth: "smile", blush: .25, rig: "breathe" },
+    thinking:  { eye: "open",   brow: "raise1",  mouth: "hmm",   blush: 0,   rig: "breathe", fx: "dots", look: [-.75, -.8] },
+    happy:     { eye: "happy",  brow: "happy",   mouth: "grin",  blush: .8,  rig: "bounce",  fx: "confetti" },
+    gentle:    { eye: "soft",   brow: "worried", mouth: "soft",  blush: .45, rig: "breathe", fx: "heart" },
+    calm:      { eye: "closed", brow: "calm",    mouth: "calm",  blush: .35, rig: "slow",    fx: "ring" },
+    surprised: { eye: "wide",   brow: "up",      mouth: "o",     blush: 0,   rig: "startle", fx: "bang" },
+    cheer:     { eye: "happy",  brow: "happy",   mouth: "open",  blush: .9,  rig: "jump",    fx: "sparkles" },
+  };
+
+  const INK = "#16243a";
+  const EYES = { l: [45, 56], r: [75, 56], r0: 9.5 };
+  const MOUTH = [60, 95, 14];
+  const CHEEKS = [[31, 70], [89, 70]];
+
+  function browOffsets(kind, side) {
+    switch (kind) {
+      case "happy": return [-2, -2];
+      case "worried": return [-5, 1.5];
+      case "up": return [-6, -6];
+      case "calm": return [-1, -1];
+      case "raise1": return side === "l" ? [-6, -6] : [0, 1];
+      default: return [0, 0];
+    }
+  }
+
+  function body(id) {
+    return `
+      <path d="M36 36 L30 10 Q44 14 50 28 Z" fill="#5f53c9"/>
+      <path d="M84 36 L90 10 Q76 14 70 28 Z" fill="#5f53c9"/>
+      <path d="M38 32 L34 17 Q42 20 46 28 Z" fill="#a99ff7"/>
+      <path d="M82 32 L86 17 Q78 20 74 28 Z" fill="#a99ff7"/>
+      <ellipse cx="60" cy="58" rx="36" ry="34" fill="url(#${id}-g)"/>
+      <ellipse cx="60" cy="87" rx="26" ry="18" fill="#dff6f3"/>
+      <ellipse cx="51" cy="82" rx="2.6" ry="3.4" fill="#2a4a55"/>
+      <ellipse cx="69" cy="82" rx="2.6" ry="3.4" fill="#2a4a55"/>
+      <path d="M47 29 Q50 13 58 22 Q62 8 69 21 Q74 14 74 28 Q66 32 60 31 Q53 31 47 29Z" fill="#5f53c9"/>
+      <rect x="34" y="104" width="52" height="12" rx="6" fill="#5f53c9"/>`;
+  }
+
+  function eye(e, side, id) {
+    const [x, y] = EYES[side];
+    const r = EYES.r0 * (e.eye === "wide" ? 1.15 : 1);
+    if (e.eye === "happy") return `<path d="M${x - r} ${y + 2} Q${x} ${y - r * 1.25} ${x + r} ${y + 2}" stroke="${INK}" stroke-width="3.2" fill="none" stroke-linecap="round"/>`;
+    if (e.eye === "closed") return `<path d="M${x - r} ${y - 1} Q${x} ${y + r * .9} ${x + r} ${y - 1}" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+    const lid = e.eye === "soft" ? .62 : 0;
+    const top = y - r - 1 + lid * 2 * r;
+    const clip = lid ? `<clipPath id="${id}-${side}"><rect x="${x - r - 2}" y="${top}" width="${2 * r + 4}" height="${2 * r + 4}"/></clipPath>` : "";
+    const lidLine = lid ? `<path d="M${x - r - .5} ${top + 1} Q${x} ${top - 1} ${x + r + .5} ${top + 1}" stroke="${INK}" stroke-width="2.4" fill="none" stroke-linecap="round"/>` : "";
+    const pr = r * (e.eye === "wide" ? .48 : .58);
+    return `${clip}<g class="eye"${lid ? ` clip-path="url(#${id}-${side})"` : ""}>
+      <circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/>
+      <g class="pupil" data-r="${r - pr - .6}"><circle cx="${x}" cy="${y}" r="${pr}" fill="${INK}"/><circle cx="${x + pr * .38}" cy="${y - pr * .4}" r="${pr * .34}" fill="#fff"/></g>
+    </g>${lidLine}`;
+  }
+
+  function brow(e, side) {
+    const [x, y] = EYES[side];
+    const r = EYES.r0;
+    const [inner, outer] = browOffsets(e.brow, side);
+    const by = y - r - 6 - (e.eye === "wide" ? 2 : 0);
+    const xi = side === "l" ? x + r * .8 : x - r * .8;
+    const xo = side === "l" ? x - r * .8 : x + r * .8;
+    return `<path d="M${xo} ${by + outer} Q${x} ${by + Math.min(inner, outer) - 2.2} ${xi} ${by + inner}" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+  }
+
+  function mouth(e, id) {
+    const [x, y, w] = MOUTH;
+    const line = (d) => `<path d="${d}" stroke="${INK}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+    switch (e.mouth) {
+      case "smile": return line(`M${x - w / 2} ${y} Q${x} ${y + w * .45} ${x + w / 2} ${y}`);
+      case "soft": return line(`M${x - w * .3} ${y + 1} Q${x} ${y + w * .22} ${x + w * .3} ${y + 1}`);
+      case "calm": return line(`M${x - w * .22} ${y + 1} Q${x} ${y + w * .16} ${x + w * .22} ${y + 1}`);
+      case "hmm": return line(`M${x - w * .32} ${y + 2} Q${x} ${y + 2} ${x + w * .36} ${y - 2}`);
+      case "o": return `<ellipse cx="${x}" cy="${y + 2}" rx="${w * .17}" ry="${w * .22}" fill="${INK}"/>`;
+      default: {
+        const k = e.mouth === "open" ? 1.15 : 1;
+        const hw = (w / 2) * k, d = w * .8 * k;
+        const shape = `M${x - hw} ${y} Q${x} ${y + d * 1.25} ${x + hw} ${y} Z`;
+        return `<clipPath id="${id}-m"><path d="${shape}"/></clipPath>
+          <path d="${shape}" fill="#3a1626" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>
+          <g clip-path="url(#${id}-m)"><ellipse cx="${x}" cy="${y + d * .62}" rx="${hw * .5}" ry="${d * .22}" fill="#ff7a6b"/></g>`;
+      }
+    }
+  }
+
+  function fx(e) {
+    switch (e.fx) {
+      case "dots": return `<circle class="pop" cx="92" cy="26" r="2.6" fill="#eef4f7"/><circle class="pop" cx="100" cy="17" r="3.6" fill="#eef4f7"/><circle class="pop" cx="111" cy="7" r="5" fill="#eef4f7"/>`;
+      case "heart": return `<path class="floaty" d="M100 26 C94 20 96 13 100 16 C104 13 106 20 100 26Z" fill="#ff7a6b"/>`;
+      case "bang": return `<text class="pop" x="104" y="28" font-size="24" font-weight="700" fill="#f5b547" font-family="Segoe UI,sans-serif">!</text>`;
+      case "sparkles": {
+        const star = (x, y, s, c) => `<path class="twinkle" d="M${x} ${y - s} L${x + s * .28} ${y - s * .28} L${x + s} ${y} L${x + s * .28} ${y + s * .28} L${x} ${y + s} L${x - s * .28} ${y + s * .28} L${x - s} ${y} L${x - s * .28} ${y - s * .28}Z" fill="${c}"/>`;
+        return star(14, 26, 7, "#f5b547") + star(106, 18, 8, "#36c2b4") + star(110, 56, 5, "#7c6cf0");
+      }
+      case "confetti": {
+        const cols = ["#f5b547", "#36c2b4", "#ff7a6b", "#7c6cf0"];
+        return [[16, 8, 0], [34, 2, .5], [86, 4, .2], [104, 10, .9], [64, 0, 1.2], [10, 30, 1.4]]
+          .map(([x, y, d], i) => `<rect class="fall" x="${x}" y="${y}" width="4" height="7" rx="1" fill="${cols[i % 4]}" style="animation-delay:${d}s"/>`).join("");
+      }
+    }
+    return "";
+  }
+
+  // Accessories, drawn over the body (headband) or over the face (the rest).
+  const GEAR = {
+    headband: (id) => `<clipPath id="${id}-hb"><ellipse cx="60" cy="58" rx="36" ry="34"/></clipPath>
+      <g clip-path="url(#${id}-hb)"><rect x="20" y="34" width="80" height="8" fill="#f5b547"/><rect x="20" y="37" width="80" height="2" fill="#fff6dc"/></g>`,
+    glasses: () => `<g fill="none" stroke="#f5b547" stroke-width="2.2"><circle cx="45" cy="56" r="12.5"/><circle cx="75" cy="56" r="12.5"/>
+      <path d="M57.5 54 Q60 51 62.5 54"/><path d="M32.5 53 L25 50"/><path d="M87.5 53 L95 50"/></g>`,
+    star: () => `<path d="M60 104.5 L61.6 108.4 L65.8 108.6 L62.5 111.2 L63.7 115.2 L60 112.9 L56.3 115.2 L57.5 111.2 L54.2 108.6 L58.4 108.4Z" fill="#f5b547"/>`,
+    crown: () => `<path d="M47 22 L45 7 L53 14 L60 4 L67 14 L75 7 L73 22 Z" fill="#f5b547" stroke="#c98a1a" stroke-width="1"/>
+      <circle cx="60" cy="9" r="1.8" fill="#ff7a6b"/><circle cx="50" cy="15" r="1.4" fill="#36c2b4"/><circle cx="70" cy="15" r="1.4" fill="#36c2b4"/>`,
+  };
+
+  function render(name, gear = []) {
+    const e = EXPR[name] || EXPR.idle;
+    const id = `blint${++uid}`;
+    const wear = (g) => (gear.includes(g) ? GEAR[g](id) : "");
+    const cheeks = e.blush ? CHEEKS.map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="6" ry="3.6" fill="#ff7a6b" opacity="${e.blush * .5}"/>`).join("") : "";
+    return `<defs><linearGradient id="${id}-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3fd0c1"/><stop offset="1" stop-color="#7c6cf0"/></linearGradient></defs>
+      <g class="fxback">${e.fx === "ring" ? `<circle class="ring" cx="60" cy="62" r="54" fill="none" stroke="#36c2b4" stroke-width="2"/>` : ""}</g>
+      <g class="rig ${e.rig}">${body(id)}${wear("headband")}${cheeks}${brow(e, "l")}${brow(e, "r")}${eye(e, "l", id)}${eye(e, "r", id)}<g class="mouth">${mouth(e, id)}</g>${wear("glasses")}${wear("star")}${wear("crown")}</g>
+      <g class="fx">${fx(e)}</g>`;
+  }
+
+  const CSS = `
+    svg.blint{overflow:visible;display:block;flex:none}
+    svg.blint.talking .mouth{animation:blint-talk .18s ease-in-out infinite alternate}
+    @keyframes blint-talk{to{transform:scaleY(.45) translateY(2px)}}
+    svg.blint .mouth,svg.blint .eye,svg.blint .pupil,svg.blint .rig,svg.blint .fx *,svg.blint .fxback *{transform-box:fill-box;transform-origin:center}
+    svg.blint .eye{transition:transform .09s}
+    svg.blint.blink .eye{transform:scaleY(.08)}
+    svg.blint .pupil{transition:transform .35s cubic-bezier(.3,.7,.2,1)}
+    svg.blint .rig.breathe{animation:blint-breathe 3.2s ease-in-out infinite}
+    svg.blint .rig.slow{animation:blint-breathe 5.5s ease-in-out infinite}
+    svg.blint .rig.bounce{animation:blint-bounce .9s cubic-bezier(.3,.7,.3,1) 3}
+    svg.blint .rig.jump{animation:blint-jump 1s cubic-bezier(.3,.7,.3,1) 3;transform-origin:50% 100%}
+    svg.blint .rig.startle{animation:blint-startle .5s cubic-bezier(.2,.9,.3,1.4) 1}
+    @keyframes blint-breathe{50%{transform:translateY(-1.6px) scale(1.01)}}
+    @keyframes blint-bounce{40%{transform:translateY(-7px)}70%{transform:translateY(0)}}
+    @keyframes blint-jump{0%,100%{transform:translateY(0) scale(1,1)}20%{transform:scale(1.06,.92)}50%{transform:translateY(-10px) scale(.96,1.05)}}
+    @keyframes blint-startle{0%{transform:scale(.94)}60%{transform:scale(1.05) translateY(-3px)}}
+    svg.blint .fx .pop{animation:blint-pop 1.4s ease-in-out infinite}
+    svg.blint .fx .pop:nth-child(2){animation-delay:.2s}svg.blint .fx .pop:nth-child(3){animation-delay:.4s}
+    @keyframes blint-pop{0%,100%{opacity:.25;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
+    svg.blint .fx .floaty{animation:blint-floaty 2.2s ease-in-out infinite}
+    @keyframes blint-floaty{0%{opacity:0;transform:translateY(6px) scale(.8)}30%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
+    svg.blint .fx .twinkle{animation:blint-twinkle 1.2s ease-in-out infinite}
+    svg.blint .fx .twinkle:nth-child(2){animation-delay:.4s}svg.blint .fx .twinkle:nth-child(3){animation-delay:.8s}
+    @keyframes blint-twinkle{0%,100%{opacity:.2;transform:scale(.5)}50%{opacity:1;transform:scale(1.1) rotate(25deg)}}
+    svg.blint .fx .fall{animation:blint-fall 1.8s linear 2 both}
+    @keyframes blint-fall{0%{opacity:0;transform:translateY(-10px)}15%{opacity:1}100%{opacity:0;transform:translateY(40px) rotate(220deg)}}
+    svg.blint .fxback .ring{animation:blint-ring 5.5s ease-in-out infinite}
+    @keyframes blint-ring{0%,100%{opacity:.15;transform:scale(.86)}50%{opacity:.5;transform:scale(1.02)}}
+    @media (prefers-reduced-motion:reduce){svg.blint *{animation:none!important;transition:none!important}}`;
+
+  class Blint {
+    constructor(size = 48) {
+      this.el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      this.el.setAttribute("viewBox", "0 0 120 120");
+      this.el.setAttribute("class", "blint");
+      this.el.setAttribute("aria-hidden", "true");
+      this.el.style.width = this.el.style.height = `${size}px`;
+      this.dir = [0, 0];
+      this.expr = null;
+      this.gear = [];
+      this.set("idle");
+      if (!RM) this.blink();
+    }
+
+    /** Change the expression; the same one again keeps its running animation. */
+    set(name) {
+      if (name === this.expr) return this;
+      this.expr = name;
+      this.el.innerHTML = render(name, this.gear);
+      this.aim();
+      return this;
+    }
+
+    /** His mouth moves while the coach's voice speaks. */
+    talk(on) {
+      this.el.classList.toggle("talking", !!on);
+      return this;
+    }
+
+    /** What he wears: ids from the server's gear list. */
+    wear(gear) {
+      const next = [...gear].sort();
+      if (next.join() === this.gear.join()) return this;
+      this.gear = next;
+      const expr = this.expr;
+      this.expr = null;
+      return this.set(expr || "idle");
+    }
+
+    /** Look in a direction, x and y between -1 and 1. */
+    look(x, y) {
+      this.dir = [x, y];
+      this.aim();
+      return this;
+    }
+
+    /** Look at a point on the screen (client coordinates), e.g. a square of the board. */
+    lookAt(px, py) {
+      const box = this.el.getBoundingClientRect();
+      if (!box.width) return this;
+      const s = box.width / 120;
+      const dx = px - (box.left + 60 * s), dy = py - (box.top + EYES.l[1] * s), d = Math.hypot(dx, dy) || 1;
+      const m = Math.min(1, d / (box.width * 1.4));
+      return this.look((dx / d) * m, (dy / d) * m);
+    }
+
+    aim() {
+      const [x, y] = EXPR[this.expr]?.look || this.dir;
+      this.el.querySelectorAll(".pupil").forEach((p) => {
+        const r = Number(p.dataset.r);
+        p.style.transform = `translate(${x * r}px, ${y * r}px)`;
+      });
+    }
+
+    blink() {
+      setTimeout(() => {
+        this.el.classList.add("blink");
+        setTimeout(() => this.el.classList.remove("blink"), 130);
+        this.blink();
+      }, 2200 + Math.random() * 3800);
+    }
+  }
+
+  globalThis.ChessCoachAvatar = { Blint, CSS, EXPRESSIONS: Object.keys(EXPR) };
+})();
+
+</script>
+<script>
+(() => {
+  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const Av = globalThis.ChessCoachAvatar;
+  document.head.insertAdjacentHTML("beforeend", `<style>${Av.CSS}</style>`);
+
+  // ---------- sigils: one line weight, an amber dot for the target ----------
+  const AMB = "#f5b547";
+  const S = {
+    fork: `<path d="M24 42V24M24 24L12 10M24 24l12-14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle class="acc" cx="12" cy="8" r="4" fill="${AMB}"/><circle class="acc" cx="36" cy="8" r="4" fill="${AMB}"/>`,
+    pin: `<path d="M4 24h40" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="20" cy="24" r="5" fill="none" stroke="currentColor" stroke-width="3"/><circle class="acc" cx="36" cy="24" r="6" fill="${AMB}"/><path d="M20 12v24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
+    skewer: `<path d="M4 24h38m-6-6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle class="acc" cx="16" cy="24" r="7" fill="${AMB}"/><circle cx="30" cy="24" r="4" fill="none" stroke="currentColor" stroke-width="3"/>`,
+    discovered: `<rect x="6" y="18" width="10" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="3"/><path d="M11 12l6-6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M20 24h18" stroke="currentColor" stroke-width="3" stroke-dasharray="3 4" stroke-linecap="round"/><circle class="acc" cx="42" cy="24" r="4" fill="${AMB}"/>`,
+    hanging: `<path d="M24 4v18" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M14 4h20" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle class="acc" cx="24" cy="30" r="8" fill="${AMB}"/><path d="M18 42h12" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 4"/>`,
+    trapped: `<rect x="8" y="8" width="32" height="32" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M18 8v32M30 8v32" stroke="currentColor" stroke-width="3"/><circle class="acc" cx="24" cy="24" r="5" fill="${AMB}"/>`,
+    threat: `<circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="3"/><path d="M24 2v10M24 36v10M2 24h10M36 24h10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle class="acc" cx="24" cy="24" r="4" fill="${AMB}"/>`,
+    mate: `<path d="M10 34l-2-18 9 8 7-12 7 12 9-8-2 18z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M10 40h28" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path class="acc" d="M17 19l14 14M31 19L17 33" stroke="${AMB}" stroke-width="3.5" stroke-linecap="round"/>`,
+    intermezzo: `<path d="M4 34h10M34 34h10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M14 34c2-20 18-20 20 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle class="acc" cx="24" cy="15" r="4" fill="${AMB}"/>`,
+    quiet: `<path d="M4 28c6-8 10-8 16 0s10 8 16 0 6-4 8-2" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle class="acc" cx="44" cy="26" r="3.5" fill="${AMB}"/>`,
+  };
+  const NAMES = {
+    fork: ["מזלג", "fork"], pin: ["ריתוק", "pin"], skewer: ["שיפוד", "skewer"], discovered: ["התקפה נחשפת", "discovered"],
+    hanging: ["כלי לא מוגן", "hanging"], trapped: ["כלי לכוד", "trapped"], threat: ["איום", "threat"], mate: ["מט", "mate"],
+    intermezzo: ["מסע ביניים", "in-between"], quiet: ["מסע שקט", "quiet"],
+  };
+  const sigil = (k, size = 48) => `<svg viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true">${S[k]}</svg>`;
+  document.getElementById("sigils").innerHTML = Object.keys(S).map((k) =>
+    `<div class="sigil">${sigil(k)}<b>${NAMES[k][0]}</b><small>${NAMES[k][1]}</small></div>`).join("");
+  document.getElementById("sigilChips").innerHTML = ["fork", "threat", "quiet"].map((k) =>
+    `<span class="chip">${sigil(k, 16)}${NAMES[k][0]}</span>`).join("");
+
+  // ---------- moves as tokens, Blint's line as a typewriter ----------
+  const GLYPH = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘" };
+  const MOVE = /((?:\d+\.(?:\.\.)?)?(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?)/g;
+  const token = (san) => {
+    const bare = san.replace(/^\d+\.(\.\.)?/, "");
+    const p = GLYPH[bare[0]];
+    return `<span class="tok">${p ? `<span class="pc">${p}</span>` : ""}${san}</span>`;
+  };
+  const pieces = (text) => text.split(MOVE).filter(Boolean).map((s) => (MOVE.test(s) ? (MOVE.lastIndex = 0, { tok: s }) : (MOVE.lastIndex = 0, { text: s })));
+  const atOnce = (el, text) => { el.innerHTML = pieces(text).map((p) => p.tok ? token(p.tok) : p.text).join(""); };
+
+  const typing = new WeakMap();
+  function typewrite(el, text, done) {
+    const run = (typing.get(el) || 0) + 1;
+    typing.set(el, run);
+    if (RM) { atOnce(el, text); return done && done(); }
+    const parts = pieces(text);
+    el.innerHTML = "";
+    const caret = document.createElement("span");
+    caret.className = "caret";
+    let i = 0, c = 0, node = null;
+    const step = () => {
+      if (typing.get(el) !== run) return;
+      if (i >= parts.length) { caret.remove(); return done && done(); }
+      const p = parts[i];
+      if (p.tok) {
+        el.insertBefore(document.createRange().createContextualFragment(token(p.tok)), caret.parentNode ? caret : null);
+        if (!caret.parentNode) el.append(caret);
+        i++; node = null; c = 0;
+        return setTimeout(step, 140);
+      }
+      if (!node) { node = document.createTextNode(""); el.insertBefore(node, caret.parentNode ? caret : null); if (!caret.parentNode) el.append(caret); }
+      const ch = p.text[c++];
+      node.data += ch;
+      if (c >= p.text.length) { i++; node = null; c = 0; }
+      setTimeout(step, /[.:!?]/.test(ch) ? 260 : /[,،]/.test(ch) ? 140 : 22);
+    };
+    step();
+    el.onclick = () => { typing.set(el, run + 1); atOnce(el, text); done && done(); };
+  }
+
+  // ---------- the heartbeat ----------
+  const WP = [.5,.52,.55,.53,.58,.6,.57,.62,.6,.64,.66,.61,.58,.92,.9,.88,.4,.38,.36,.33,.3,.32,.28,.27,.25,.22,.24,.2,.18,.2,.16,.15,.13,.12,.1,.08,.07,.06,.05];
+  function beat(svg, upto, color, h = 64) {
+    const n = WP.length - 1, X = (i) => 6 + i * (308 / n), Y = (v) => 6 + (1 - v) * (h - 12);
+    const pts = (k) => WP.slice(0, k + 1).map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+    svg.innerHTML = `<defs><linearGradient id="g${svg.id}" x1="0" x2="1"><stop offset="0" stop-color="var(--a2, #7c6cf0)"/><stop offset="1" stop-color="${color}"/></linearGradient>
+      <filter id="f${svg.id}" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <line x1="6" x2="314" y1="${Y(.5)}" y2="${Y(.5)}" stroke="rgba(255,255,255,.12)" stroke-dasharray="3 4"/>
+      <polyline points="${pts(n)}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1.5"/>
+      <polyline points="${pts(upto)}" fill="none" stroke="url(#g${svg.id})" stroke-width="2.4" stroke-linejoin="round" filter="url(#f${svg.id})"/>
+      <circle cx="${X(upto)}" cy="${Y(WP[upto])}" r="4" fill="${color}" filter="url(#f${svg.id})"/>`;
+  }
+
+  // ---------- the living card: one story, five moods ----------
+  const RAIL = ["quiet", "threat", "fork", "intermezzo", "mate"];
+  const MOODS = [
+    { id: "calm", label: "שקט · התמונה הגדולה", a: ["#2fb5a8", "#4c5fd8", "#0f2a3e"], face: "idle", ply: 12, step: 1, sig: "quiet",
+      tag: "התמונה הגדולה · מסע 5", say: "העמדה שקולה. התוכנית: לסיים את הפיתוח, ובקו של המנוע Nf6 יוצא ראשון.",
+      facts: [["threat", "המלכה שלך ב-c7 מותקפת ולא מוגנת מספיק."], ["quiet", "עוד לא פיתחת את הפרש ב-b8 ואת הפרש ב-g8."]], cta: "ועכשיו לרגע עצמו", note: "טורקיז וכחול עמוק: מסבירים, אין לחץ." },
+    { id: "thinking", label: "חושב · Stockfish עובד", a: ["#6b5cf0", "#2a3da8", "#1a1440"], face: "thinking", ply: 6, step: 0, sig: "intermezzo",
+      tag: "מנתח", say: "רגע, Stockfish עובר על כל מסע במשחק…",
+      facts: [], cta: "לא עכשיו", note: "סגול: המנוע עובד, הדופק מתמלא." },
+    { id: "decisive", label: "הכרעה · הרגע", a: ["#f5b547", "#ff7a6b", "#3a1d14"], face: "surprised", ply: 13, step: 2, sig: "fork",
+      tag: "רגע ההכרעה · מסע 6", say: "כאן זה קרה. אחרי 5...Qc7 הפרש קופץ: Nd5.",
+      facts: [["fork", "Nd5 תוקף בבת אחת את המלכה ואת הרץ."], ["threat", "הסיכוי שלך צונח מ-92% ל-39%."]], cta: "נסה למצוא את זה בעצמך", note: "ענבר ואלמוג: עוצרים, זה הרגע." },
+    { id: "gentle", label: "עדין · אחרי הפסד", a: ["#8a7cf5", "#3f6fb0", "#1b1736"], face: "gentle", ply: 38, step: 4, sig: "quiet",
+      tag: "הפסד", say: "משחק קשה. זה קורה לכולם. רגע אחד שכדאי לקחת ממנו, וזהו.",
+      facts: [], cta: "תראה לי את הרגע", note: "סגול רך: בלי אדום, בלי האשמה." },
+    { id: "celebrate", label: "זהב · מצאת!", a: ["#36c2b4", "#f5b547", "#2b2210"], face: "cheer", ply: 14, step: 3, sig: "fork",
+      tag: "תורך", say: "בדיוק. Nd5 תוקף גם את המלכה וגם את הרץ, ועכשיו גם אתה רואה את זה.",
+      facts: [["fork", "המזלג הזה חוזר ב-5 מתוך 20 המשחקים האחרונים שלך."]], cta: "הבא", note: "טורקיז וזהב: שמור לשיפור אמיתי." },
+  ];
+  const card = document.getElementById("card");
+  const face = new Av.Blint(54);
+  document.getElementById("heroFace").append(face.el);
+  const moods = document.getElementById("moods");
+  moods.innerHTML = MOODS.map((m) => `<button class="chipbtn" type="button" data-mood="${m.id}" aria-pressed="false">${m.label}</button>`).join("");
+
+  function setMood(id) {
+    const m = MOODS.find((x) => x.id === id);
+    moods.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mood === id)));
+    card.style.setProperty("--a1", m.a[0]); card.style.setProperty("--a2", m.a[1]); card.style.setProperty("--a3", m.a[2]);
+    face.set(m.face);
+    document.getElementById("moodNote").textContent = m.note;
+    document.getElementById("rail").innerHTML = RAIL.map((k, i) => `<i class="${i < m.step ? "done" : i === m.step ? "now" : ""}">${sigil(k, 15)}</i>`).join("");
+    document.getElementById("heroTag").innerHTML = `${sigil(m.sig, 16)}${m.tag}`;
+    beat(document.getElementById("heroPulse"), m.ply, m.a[0]);
+    const facts = document.getElementById("heroFacts");
+    facts.classList.remove("show");
+    facts.innerHTML = m.facts.map(([k, t]) => `<li>${sigil(k, 18)}<span>${t.replace(MOVE, (s) => token(s))}</span></li>`).join("");
+    document.getElementById("heroCta").textContent = m.cta;
+    face.talk(true);
+    typewrite(document.getElementById("heroSay"), m.say, () => { face.talk(false); requestAnimationFrame(() => facts.classList.add("show")); });
+  }
+  moods.addEventListener("click", (e) => { const b = e.target.closest("[data-mood]"); if (b) { stopTour(); setMood(b.dataset.mood); } });
+  // A short tour through the moods until the viewer picks one.
+  let tour = 0;
+  const order = ["decisive", "celebrate", "gentle", "calm"];
+  let tourTimer = setInterval(() => setMood(order[tour++ % order.length]), 6500);
+  function stopTour() { clearInterval(tourTimer); }
+  setMood("decisive");
+  tour = 1;
+
+  // ---------- typewriter vs at once ----------
+  const LINE = "כאן זה קרה. אחרי 5...Qc7 הפרש קופץ ל-d5, ותוקף גם את המלכה וגם את הרץ.";
+  const replay = () => { typewrite(document.getElementById("twA"), LINE); atOnce(document.getElementById("twB"), LINE); };
+  document.getElementById("twReplay").addEventListener("click", replay);
+  replay();
+
+  // ---------- analysis that shows work ----------
+  const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+  const PG = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+  const scan = document.getElementById("scan");
+  START.split("/").forEach((row, r) => row.replace(/\d/g, (n) => ".".repeat(+n)).split("").forEach((ch, f) => {
+    scan.insertAdjacentHTML("beforeend", `<i class="${(r + f) % 2 ? "d" : "l"}${ch === "." ? "" : ch === ch.toUpperCase() ? " w" : " b"}">${ch === "." ? "" : PG[ch]}</i>`);
+  }));
+  let w = 0;
+  const workText = document.getElementById("workText"), workBeat = document.getElementById("workBeat");
+  const workStep = () => {
+    w = (w + 1) % WP.length;
+    workText.textContent = w === WP.length - 1 ? "הניתוח מוכן. הרגע המכריע: מסע 6." : `Stockfish בודק מסע ${Math.ceil((w + 1) / 2)} מתוך 19…`;
+    beat(workBeat, w, WP[w] < .3 ? "#ff7a6b" : "#36c2b4", 70);
+  };
+  beat(workBeat, 0, "#36c2b4", 70);
+  if (!RM) setInterval(workStep, 280); else beat(workBeat, WP.length - 1, "#36c2b4", 70);
+
+  // ---------- moments of gold ----------
+  const burst = document.getElementById("burst");
+  const cols = ["#f5b547", "#36c2b4", "#7c6cf0", "#fff3cf", "#ff7a6b"];
+  burst.innerHTML = Array.from({ length: 18 }, (_, i) => {
+    const a = (i / 18) * Math.PI * 2, d = 60 + (i % 3) * 22;
+    return `<i style="background:${cols[i % cols.length]};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d * .6}px;animation-delay:${(i % 4) * 20}ms"></i>`;
+  }).join("");
+  const fire = () => { burst.classList.remove("go"); void burst.offsetWidth; burst.classList.add("go"); };
+  document.getElementById("goldBtn").addEventListener("click", fire);
+  setTimeout(fire, 900);
+
+  // ---------- the launcher orb ----------
+  const fa = new Av.Blint(48).set("thinking"), fb = new Av.Blint(48).set("happy");
+  document.getElementById("orbFaceA").append(fa.el);
+  document.getElementById("orbFaceB").append(fb.el);
+  const orb = document.getElementById("orbA"), pct = document.getElementById("orbPct");
+  let p = 0;
+  const orbStep = () => { p = (p + 2) % 102; orb.style.setProperty("--p", p); pct.textContent = `${Math.min(p, 100)}%`; };
+  if (!RM) setInterval(orbStep, 90); else { orb.style.setProperty("--p", 70); pct.textContent = "70%"; }
+})();
+</script>

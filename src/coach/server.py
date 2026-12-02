@@ -1,0 +1,1045 @@
+"""The BlintChess server: the web app at / and the API it talks to under /api.
+
+    python -m coach.server        # http://127.0.0.1:8000
+
+Fair play by construction: games are fetched from the chess.com public
+archive, which only contains finished games. A game still in progress is
+simply "not found", so the coach cannot be used during play.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import anthropic
+import chess
+import chess.engine
+import chess.pgn
+import httpx
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import accounts
+from . import db as dbs
+from . import i18n
+from . import identity
+from . import jobs as joblog
+from . import limits
+from . import mailer
+from . import usage
+from .enginecache import EngineCache, engine_id
+from . import profile as profiles
+from .flash import FlashBook, atlas
+from . import games as gamelist
+from .patterns import analyse_mistake, find_decoys
+from . import recurrence
+from .labels import LabelBook
+from .labels import page as label_page
+from .puzzles import PuzzleBook
+from .gear import Wardrobe
+from .recap import weekly
+from . import rematch
+from .motifs import _Probe
+from .why import explain
+from .analysis import PROJECT_ROOT, find_stockfish
+from .chesscom import ChessComClient
+from .explain import explain_review
+from .report import render
+from .replay import REPLAY_VERSION
+from .review import lessons_pgn, review_pgn
+from .script import write_script
+
+REVIEWS_DIR = PROJECT_ROOT / "reviews"
+_GAME_ID_RE = re.compile(r"^\d{5,20}$")
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{2,50}$")
+
+load_dotenv(PROJECT_ROOT / ".env")
+app = FastAPI(title="BlintChess")
+WEB_DIR = PROJECT_ROOT / "web"  # the web app; mounted at / after every API route (end of this file)
+# The report page uses the app's own typefaces.
+if (WEB_DIR / "fonts").is_dir():
+    app.mount("/fonts", StaticFiles(directory=WEB_DIR / "fonts"), name="fonts")
+
+# ---------- limits: requests per minute and request size (limits.py) ----------
+
+_buckets = limits.Buckets()
+
+
+@app.middleware("http")
+async def _limit(request: Request, call_next):
+    kind = limits.kind_of(request.method, request.url.path)
+    if kind is not None:
+        size = request.headers.get("content-length")
+        if size and size.isdigit() and int(size) > limits.MAX_BODY:
+            return JSONResponse({"detail": "request too large"}, status_code=413)
+        client = request.client.host if request.client else "?"
+        wait = _buckets.take(client, kind)
+        if wait:
+            return JSONResponse({"detail": "too many requests, slow down"}, status_code=429,
+                                headers={"Retry-After": str(max(1, round(wait)))})
+    return await call_next(request)
+
+
+_PLAYER_PATH = re.compile(r"^/(?:api/(?:games|profile|gear|briefing|atlas|transfer|today|labels|flash|puzzles)|label)/([A-Za-z0-9_-]{2,50})(?:/|$)")
+
+
+@app.middleware("http")
+async def _respect_exclusions(request: Request, call_next):
+    """A player who asked not to be analysed is not analysed, for anyone (identity.py)."""
+    m = _PLAYER_PATH.match(request.url.path)
+    if m and identity.excluded(_db(), m.group(1)):
+        return JSONResponse({"detail": "excluded", "message": "this player asked not to be analysed"}, status_code=403)
+    return await call_next(request)
+
+
+# ---------- who is asking: an account per person (accounts.py) ----------
+
+
+def _db() -> dbs.Database:
+    """The database in the data folder (looked up each time, so tests can point the folder elsewhere)."""
+    return dbs.for_root(REVIEWS_DIR)
+
+
+SESSION_COOKIE = "blint_sid"
+
+
+def _set_session(request: Request, response: Response, token: str) -> None:
+    response.set_cookie(SESSION_COOKIE, token, max_age=accounts.SESSION_DAYS * 86400, httponly=True,
+                        samesite="lax", secure=request.url.scheme == "https", path="/")
+
+
+def me(request: Request, response: Response) -> str:
+    """The account of whoever is asking. A first visit gets an anonymous account and a session cookie, so
+    training is saved from the first answer, with no sign-up."""
+    account = accounts.session_account(_db(), request.cookies.get(SESSION_COOKIE))
+    if account is None:
+        account = accounts.new_account(_db())
+        _set_session(request, response, accounts.new_session(_db(), account))
+    return account
+
+
+def _local(request: Request) -> bool:
+    """A browser on this computer, and the server not set up as a public one."""
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "::1", "localhost", "testclient") and not os.environ.get("BLINT_PUBLIC")
+
+
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+class ReviewRequest(BaseModel):
+    username: str
+    game_id: str
+    lang: str = "he"  # "he", "en", ...; unknown codes fall back to Hebrew
+    refresh: bool = False
+    # Read off the page once it shows the game is over, for when the archive
+    # has not caught up yet (it can lag a few minutes behind the game's end).
+    moves: list[str] | None = None
+    color: str | None = None  # "white" / "black": the player's side
+    result: str | None = None  # the page's result line, e.g. "Black Won on time"
+
+
+_RESULT_RE = re.compile(r"\b(white|black)\s+won\b", re.I)
+
+
+def pgn_from_page(username: str, moves: list[str], color: str, result: str) -> str:
+    """A PGN for a finished game seen on the page. Raises ValueError on illegal moves."""
+    if color not in ("white", "black") or not 1 <= len(moves) <= 600:
+        raise ValueError("need the player's color and the moves")
+    game = chess.pgn.Game()
+    node = game
+    board = chess.Board()
+    for san in moves:
+        move = board.parse_san(san)  # ValueError if the move is illegal here
+        node = node.add_variation(move)
+        board.push(move)
+    won = _RESULT_RE.search(result or "")
+    you = re.search(r"\byou\s+(won|lost)\b", result or "", re.I)
+    if board.is_checkmate():
+        outcome = "0-1" if board.turn == chess.WHITE else "1-0"
+    elif won:
+        outcome = "1-0" if won.group(1).lower() == "white" else "0-1"
+    elif you:
+        white_won = (you.group(1).lower() == "won") == (color == "white")
+        outcome = "1-0" if white_won else "0-1"
+    elif re.search(r"draw|stalemate|repetition|agreement|insufficient", result or "", re.I):
+        outcome = "1/2-1/2"
+    else:
+        raise ValueError("unknown result")
+    me, opponent = username, "opponent"
+    game.headers["White"], game.headers["Black"] = (me, opponent) if color == "white" else (opponent, me)
+    game.headers["Result"] = outcome
+    game.headers["Termination"] = result or ""
+    return str(game)
+
+
+def _key(game_id: str, lang: str | None) -> str:
+    """Where a review lives: one per game and language (Hebrew keeps the plain game id)."""
+    code = i18n.get(lang).code
+    return game_id if code == i18n.DEFAULT.code else f"{game_id}.{code}"
+
+
+def _lock_for(game_id: str) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(game_id, threading.Lock())
+
+
+# Analyses run in the background and the app polls for them: a request
+# that stays open for a minute is fragile (proxies and browsers cut long
+# requests off), and the page can show progress while it waits.
+_jobs: dict[str, dict] = {}  # review key -> {"status", "stage", "started", "error"}
+_executor = ThreadPoolExecutor(max_workers=2)
+MAX_QUEUED_REVIEWS = int(os.environ.get("BLINT_MAX_QUEUED_REVIEWS", "8"))  # beyond this, "busy, try again"
+
+
+def _engine_cache(depth: int, path: str) -> EngineCache:
+    """Evaluations kept in the database, for this search setting and this engine."""
+    return EngineCache(_db(), f"depth{depth}/multipv2", engine_id(path))
+
+
+def _load_review(game_id: str) -> dict | None:
+    json_path, html_path = _paths(game_id)
+    if not (json_path.exists() and html_path.exists()):
+        return None
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    # Reviews saved by an older version of the replay are rebuilt.
+    return data if data.get("replay", {}).get("version") == REPLAY_VERSION else None
+
+
+def _job_view(game_id: str) -> dict:
+    job = _jobs[game_id]
+    view = {"status": job["status"], "stage": job["stage"], "elapsed": round(time.time() - job["started"])}
+    if job.get("total"):
+        # How far the engine is, and the win-chance curve so far, for the card to draw live.
+        view.update(done=job["done"], total=job["total"], curve=list(job["curve"]))
+    if job.get("error"):
+        view["error"] = job["error"]
+    return view
+
+
+def _run_review(req: "ReviewRequest", game: dict, account: str | None = None) -> None:
+    key, lang = _key(req.game_id, req.lang), i18n.get(req.lang)
+    job = _jobs[key]
+    logged = joblog.start(_db(), "review", key)
+    try:
+        job["stage"] = "engine"
+        job["done"], job["total"], job["curve"] = 0, None, []
+
+        def progress(done: int, total: int, win: float) -> None:
+            job["done"], job["total"] = done, total
+            job["curve"].append(win)
+
+        path = find_stockfish()
+        t0 = time.perf_counter()
+        with chess.engine.SimpleEngine.popen_uci(path) as engine:
+            review = review_pgn(
+                game["pgn"],
+                req.username,
+                engine,
+                game_url=game.get("url"),
+                time_class=game.get("time_class"),
+                lang=lang,
+                progress=progress,
+                cache=_engine_cache(14, path),
+            )
+        usage.record(_db(), account, "review.engine", engine_ms=round((time.perf_counter() - t0) * 1000))
+
+        # The replay is templated from engine facts and costs nothing. The LLM
+        # texts (report explanations and coach script) only run when enabled.
+        data = review.to_dict()
+        if os.environ.get("COACH_LLM") == "1" and usage.llm_allowed(_db(), account):
+            job["stage"] = "writing"
+            client = usage.Metered(anthropic.Anthropic(), _db(), account, "review.llm")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                explanations = pool.submit(explain_review, client, review, language=lang.llm_name)
+                script = pool.submit(write_script, client, review, language=lang.llm_name)
+                review.explanations = explanations.result()
+                data = review.to_dict()
+                data["script"] = script.result().to_dict()
+
+        json_path, html_path = _paths(key)
+        REVIEWS_DIR.mkdir(exist_ok=True)
+        json_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        html_path.write_text(render(data, lang), encoding="utf-8")
+        _remember(req.username, req.game_id, data, game.get("end_time") or time.time())
+        job["status"], job["stage"] = "ready", "done"
+        joblog.finish(_db(), logged)
+    except Exception as e:  # reported to the app through the job status
+        job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
+        joblog.finish(_db(), logged, job["error"])
+
+
+def _remember(username: str, game_id: str, data: dict, end_time: float) -> None:
+    """Add a reviewed game to the player's profile. Never fails the review itself."""
+    try:
+        profiles.ProfileStore(REVIEWS_DIR, username).save(game_id, profiles.record(
+            color=data["player_color"], result=data["result"], end_time=end_time, lessons=data.get("lessons", []),
+            time_control=data.get("time_control"), time_class=data.get("time_class"), clock=data.get("clock"),
+            opponent=data.get("black") if data.get("player_color") == "white" else data.get("white")))
+    except (OSError, ValueError, KeyError):
+        pass
+
+
+def _paths(game_id: str):
+    return REVIEWS_DIR / f"{game_id}.json", REVIEWS_DIR / f"{game_id}.html"
+
+
+def find_stockfish_safe() -> str | None:
+    try:
+        return find_stockfish()
+    except FileNotFoundError:
+        return None
+
+
+@app.get("/health")
+def health() -> dict:
+    return {
+        "ok": True,
+        "stockfish": bool(find_stockfish_safe()),
+        "llm": bool(os.environ.get("ANTHROPIC_API_KEY")),
+    }
+
+
+_finished: dict[str, int] = {}  # game id -> end time (unix seconds)
+
+
+@app.get("/api/games/{game_id}/status")
+def game_status(game_id: str, username: str, lang: str = "he") -> dict:
+    """Whether the game is over, i.e. already in the player's public archive.
+
+    The extension only offers the coach once this says finished, so nothing
+    coach-related appears on the page during a live game.
+    """
+    if not _GAME_ID_RE.match(game_id) or not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid game id or username")
+    if game_id not in _finished:
+        game = ChessComClient().find_game(username, game_id)
+        if game is not None:
+            _finished[game_id] = game.get("end_time", 0)
+    return {
+        "finished": game_id in _finished,
+        "ended_at": _finished.get(game_id),
+        "reviewed": _paths(_key(game_id, lang))[0].exists(),
+    }
+
+
+@app.post("/api/reviews")
+def create_review(req: ReviewRequest, account: str = Depends(me)) -> dict:
+    """Start (or join) the analysis of a game. Returns at once; poll GET /api/reviews/{id}."""
+    if not _GAME_ID_RE.match(req.game_id):
+        raise HTTPException(400, "game_id must be the number from the game URL")
+    if not _USERNAME_RE.match(req.username):
+        raise HTTPException(400, "invalid chess.com username")
+    if identity.excluded(_db(), req.username):
+        raise HTTPException(403, "this player asked not to be analysed")
+
+    key = _key(req.game_id, req.lang)
+    url = f"/reviews/{req.game_id}?lang={i18n.get(req.lang).code}"
+    with _lock_for(key):
+        if not req.refresh and (data := _load_review(key)) is not None:
+            return {"status": "ready", "url": url, "cached": True, "review": data}
+        if _jobs.get(key, {}).get("status") == "running":
+            return _job_view(key)
+
+        game = ChessComClient().find_game(req.username, req.game_id)
+        if game is None and req.moves:
+            try:
+                game = {"pgn": pgn_from_page(req.username, req.moves, req.color or "", req.result or "")}
+            except ValueError as e:
+                raise HTTPException(400, f"could not read the game from the page: {e} (result line: {req.result!r})") from e
+        if game is None:
+            raise HTTPException(
+                404,
+                "game_not_found: the game is not in this player's archive. "
+                "Games appear there only after they end.",
+            )
+        if sum(1 for j in _jobs.values() if j.get("status") == "running") >= MAX_QUEUED_REVIEWS:
+            raise HTTPException(503, "busy: too many analyses running, try again in a minute",
+                                headers={"Retry-After": "60"})
+        _jobs[key] = {"status": "running", "stage": "engine", "started": time.time()}
+        _executor.submit(_run_review, req, game, account)
+        return _job_view(key)
+
+
+@app.get("/api/reviews/{game_id}")
+def review_status(game_id: str, lang: str = "he") -> dict:
+    """Progress of an analysis: running (with its stage), error, or ready with the review."""
+    if not _GAME_ID_RE.match(game_id):
+        raise HTTPException(400, "invalid game id")
+    key = _key(game_id, lang)
+    job = _jobs.get(key)
+    if job is None or job["status"] == "ready":
+        data = _load_review(key)
+        if data is not None:
+            return {"status": "ready", "url": f"/reviews/{game_id}?lang={i18n.get(lang).code}", "review": data}
+        if job is None:
+            raise HTTPException(404, "no analysis for this game; POST /api/reviews starts one")
+    return _job_view(key)
+
+
+@app.api_route("/reviews/{game_id}", methods=["GET", "HEAD"], response_class=HTMLResponse)
+def get_review(game_id: str, lang: str = "he") -> str:
+    if not _GAME_ID_RE.match(game_id):
+        raise HTTPException(400, "invalid game id")
+    key = _key(game_id, lang)
+    # Drawn again from the saved review, so older reviews get the current design too, with the other
+    # games where each mistake also cost the player.
+    if (data := _load_review(key)) is not None:
+        try:
+            records = profiles.ProfileStore(REVIEWS_DIR, data.get("player") or "").records()
+        except ValueError:
+            records = []
+        try:
+            return render(data, i18n.get(lang), profiles.recurring(records, game_id))
+        except (KeyError, ValueError):  # a partial or older review: the page saved with it still works
+            pass
+    _, html_path = _paths(key)
+    if not html_path.exists():
+        raise HTTPException(404, "no review for this game yet")
+    return html_path.read_text(encoding="utf-8")
+
+
+# ---------- the blind-spot profile ----------
+
+_profile_jobs: dict[str, dict] = {}  # username -> {"status", "done", "total", "started", "error"}
+
+
+class ProfileRequest(BaseModel):
+    games: int = profiles.WINDOW
+
+
+def _game_id(game: dict) -> str:
+    return game.get("url", "").rstrip("/").rsplit("/", 1)[-1]
+
+
+def _build_profile(username: str, count: int) -> None:
+    """Analyse the player's recent games that are not in the profile yet (one engine, one game at a time)."""
+    job = _profile_jobs[username]
+    logged = joblog.start(_db(), "profile", username)
+    try:
+        store = profiles.ProfileStore(REVIEWS_DIR, username)
+        recent = [g for g in _recent_games(username, count) if g.get("pgn") and _GAME_ID_RE.match(_game_id(g))]
+        todo = [g for g in recent if not store.has(_game_id(g))]
+        job["total"] = len(todo)
+        joblog.update(_db(), logged, total=len(todo), done=0)
+        path = find_stockfish()
+        cache = _engine_cache(12, path)
+        t0 = time.perf_counter()
+        with chess.engine.SimpleEngine.popen_uci(path) as engine:
+            for game in todo:
+                try:
+                    found = lessons_pgn(game["pgn"], username, engine, cache=cache)
+                except ValueError:
+                    found = None  # an odd PGN; the rest still count
+                if found is not None:
+                    store.save(_game_id(game), profiles.record(
+                        color=found["color"], result=found["result"], end_time=game.get("end_time", 0),
+                        lessons=found["lessons"], time_control=found["time_control"], time_class=game.get("time_class"),
+                        clock=found.get("clock"), opponent=(gamelist.summary(game, username) or {}).get("opponent")))
+                job["done"] += 1
+                job.setdefault("tried", []).append(_game_id(game))
+                joblog.update(_db(), logged, done=job["done"])
+        if todo:
+            usage.record(_db(), None, "profile.engine", engine_ms=round((time.perf_counter() - t0) * 1000))
+        job["status"] = "ready"
+        joblog.finish(_db(), logged)
+    except Exception as e:  # reported through the job status
+        job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
+        joblog.finish(_db(), logged, job["error"])
+
+
+_game_lists: dict[str, tuple[float, int, list[dict]]] = {}  # username -> (fetched at, n, games)
+_LIST_TTL = 120  # seconds: the home polls while games are analysed; chess.com is asked at most this often
+
+
+def _recent_games(username: str, n: int) -> list[dict]:
+    """The player's n newest games from chess.com, kept for a couple of minutes."""
+    key = username.lower()
+    at, have, games = _game_lists.get(key, (0.0, 0, []))
+    if time.time() - at > _LIST_TTL or have < n:
+        games = ChessComClient().games(key, n)
+        _game_lists[key] = (time.time(), n, games)
+    return games[:n]
+
+
+def _start_build(username: str, count: int) -> dict:
+    key = username.lower()
+    if _profile_jobs.get(key, {}).get("status") != "running":
+        _profile_jobs[key] = {"status": "running", "done": 0, "total": None, "started": time.time()}
+        threading.Thread(target=_build_profile, args=(key, count), daemon=True).start()
+    return _profile_jobs[key]
+
+
+@app.get("/api/games/{username}")
+def list_games(username: str, n: int = 25, lang: str = "he") -> dict:
+    """The home screen: the player's recent games, newest first, each with how far it is analysed,
+    and the costliest mistake of the latest game as a puzzle. Games not analysed yet start being
+    analysed in the background (newest first); poll this to watch them fill in."""
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    n = max(1, min(n, gamelist.MOST))
+    try:
+        games = _recent_games(username, n)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            raise HTTPException(404, "user_not_found: no chess.com player by this name") from None
+        raise HTTPException(502, f"chess.com answered {e.response.status_code}") from None
+    except httpx.HTTPError:
+        raise HTTPException(502, "could not reach chess.com") from None
+    store = profiles.ProfileStore(REVIEWS_DIR, username)
+    records = store.records()
+    analysed = {r["game_id"]: r for r in records if r.get("game_id")}
+    for g in games:
+        rec = analysed.get(gamelist.game_id(g))
+        if rec is not None and not rec.get("opponent") and (row := gamelist.summary(g, username)):
+            rec["opponent"] = row["opponent"]
+            store.save(rec["game_id"], {k: v for k, v in rec.items() if k != "game_id"})
+    reviewed = {gamelist.game_id(g) for g in games if _GAME_ID_RE.match(gamelist.game_id(g)) and _paths(_key(gamelist.game_id(g), lang))[0].exists()}
+    rows = gamelist.listing(games, username, analysed, reviewed)
+    # Analyse what is still pending, unless a build is running, just failed (a minute's rest), or
+    # already tried those games (an odd PGN stays pending rather than being retried on every poll).
+    job = _profile_jobs.get(username.lower()) or {}
+    tried = set(job.get("tried", []))
+    pending = [r["id"] for r in rows if r["state"] == "pending" and r["id"] not in tried]
+    resting = job.get("error") and time.time() - job.get("started", 0) < 60
+    if pending and job.get("status") != "running" and not resting:
+        job = _start_build(username, n)
+    view = {k: v for k, v in job.items() if k != "tried"} or None
+    return {"games": rows, "build": view, "spotlight": gamelist.spotlight(records, i18n.get(lang), time.time())}
+
+
+@app.post("/api/profile/{username}/build")
+def build_profile(username: str, req: ProfileRequest | None = None) -> dict:
+    """Start analysing the player's recent games for the profile. Poll GET /api/profile/{username}."""
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    key = username.lower()
+    count = max(1, min((req or ProfileRequest()).games, gamelist.MOST))
+    return _start_build(key, count)
+
+
+@app.get("/api/profile/{username}")
+def get_profile(username: str, lang: str = "he", game_id: str | None = None, mission: str | None = None,
+                account: str = Depends(me)) -> dict:
+    """The player's blind spots in their language; for one game, what the coach remembers about
+    it and whether it kept the mission the briefing gave before it."""
+    if not _USERNAME_RE.match(username) or (game_id is not None and not _GAME_ID_RE.match(game_id)):
+        raise HTTPException(400, "invalid username or game id")
+    records = profiles.ProfileStore(REVIEWS_DIR, username).records()
+    built = profiles.build(records, i18n.get(lang), game_id, mission=mission)
+    if built["mission"] is not None:
+        Wardrobe(REVIEWS_DIR, username, account).record_mission(game_id, built["mission"]["done"])
+    accounts.connect(_db(), account, username)
+    _resolve_soon(username)
+    wardrobe = Wardrobe(REVIEWS_DIR, username, account)
+    week = weekly(records, PuzzleBook(REVIEWS_DIR, username, account).schedule(), wardrobe.missions(), i18n.get(lang), time.time())
+    return {**built, "gear": wardrobe.gear(i18n.get(lang)), "week": week, "build": {k: v for k, v in (_profile_jobs.get(username.lower()) or {}).items() if k != "tried"} or None}
+
+
+@app.get("/api/gear/{username}")
+def get_gear(username: str, lang: str = "he", account: str = Depends(me)) -> dict:
+    """Blint's accessories: which are earned, and how close the others are."""
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    return {"gear": Wardrobe(REVIEWS_DIR, username, account).gear(i18n.get(lang))}
+
+
+@app.get("/api/briefing/{username}")
+def get_briefing(username: str, lang: str = "he") -> dict:
+    """One mission for the next game, from the player's blind spots. Shown only before a game starts."""
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    records = profiles.ProfileStore(REVIEWS_DIR, username).records()
+    return {"briefing": profiles.briefing(records, i18n.get(lang), day=int(time.time() // 86400))}
+
+
+# ---------- flash drills: the player's own patterns, two seconds each ----------
+
+_flash_jobs: dict[str, dict] = {}  # username -> {"status", "done", "total", "error"}
+_FLASH_ID_RE = re.compile(r"^\d{5,20}-s?\d{1,4}$")  # s: a safe position (a decoy)
+
+
+def _build_flash(username: str) -> None:
+    """Reduce every new mistake to its kernel and pattern (one engine, one mistake at a time)."""
+    job = _flash_jobs[username]
+    try:
+        book = FlashBook(REVIEWS_DIR, username)
+        records = profiles.ProfileStore(REVIEWS_DIR, username).records()
+        todo = book.pending(records)
+        games = book.pending_decoys(records, REVIEWS_DIR)
+        scans = book.pending_scans(records, REVIEWS_DIR)
+        job["total"] = len(todo) + len(games) + len(scans)
+        with chess.engine.SimpleEngine.popen_uci(find_stockfish()) as engine:
+            for lesson_id, lesson in todo:
+                try:
+                    analysis = analyse_mistake(lesson["fen_before"], lesson["played"], lesson["killer"], engine)
+                except ValueError:
+                    analysis = {"status": "bad"}  # an odd position; the rest still count
+                book.save_analysis(lesson_id, analysis)
+                job["done"] += 1
+            for game_id in games:  # then the safe positions, the "nothing here" drills
+                review = json.loads((REVIEWS_DIR / f"{game_id}.json").read_text(encoding="utf-8"))
+                try:
+                    items = find_decoys(review["sans"], review["player_color"], review["win_probs"], engine)
+                except (KeyError, ValueError):
+                    items = []
+                book.save_decoys(game_id, items)
+                job["done"] += 1
+            for game_id in scans:  # last, the slowest: every move's traps, for the transfer measure
+                review = json.loads((REVIEWS_DIR / f"{game_id}.json").read_text(encoding="utf-8"))
+                try:
+                    plies = recurrence.scan_game(review["sans"], review["player_color"], engine, known=book.known_patterns(game_id))
+                except (KeyError, ValueError):
+                    plies = []
+                book.save_scan(game_id, plies)
+                job["done"] += 1
+        job["status"] = "ready"
+    except Exception as e:  # reported through the job status
+        job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
+
+
+class FlashAnswer(BaseModel):
+    correct: bool
+    ms: int
+    threat: bool | None = None  # found the punishing move
+    defend: bool | None = None  # found a move that held
+    transfer: bool | None = None  # saw the same pattern in a puzzle
+
+
+def _flash_book(username: str, account: str | None = None) -> tuple[FlashBook, list[dict]]:
+    """The player's flash book (with this person's answers) and games; new mistakes start being
+    analysed in the background."""
+    key = username.lower()
+    book = FlashBook(REVIEWS_DIR, key, account)
+    records = profiles.ProfileStore(REVIEWS_DIR, key).records()
+    if (book.pending(records) or book.pending_decoys(records, REVIEWS_DIR) or book.pending_scans(records, REVIEWS_DIR)) and _flash_jobs.get(key, {}).get("status") != "running":
+        _flash_jobs[key] = {"status": "running", "done": 0, "total": None}
+        threading.Thread(target=_build_flash, args=(key,), daemon=True).start()
+    return book, records
+
+
+@app.get("/api/atlas/{username}")
+def get_atlas(username: str, lang: str = "he", account: str = Depends(me)) -> dict:
+    """The player's patterns: how often each cost them, and how well they see it now."""
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    book, records = _flash_book(username, account)
+    return {"build": _flash_jobs.get(username.lower()), "patterns": atlas(book, records, i18n.get(lang))}
+
+
+@app.get("/api/transfer/{username}")
+def get_transfer(username: str, account: str = Depends(me)) -> dict:
+    """Does drilling a pattern make it rarer in real games? Misses per opportunity, before and after
+    the first drill, next to the patterns never drilled."""
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    book, records = _flash_book(username, account)
+    return {"build": _flash_jobs.get(username.lower()),
+            **recurrence.transfer(book.scans(), records, book.answers(), book.analyses())}
+
+
+# ---------- today: one training session, built from what is due ----------
+
+_TODAY_MOST = 10  # positions in a day's session: a short daily habit, not a grind
+
+
+def _refresh_games(username: str) -> None:
+    """Fetch the game list (and so start analysing new games) without making the caller wait."""
+    try:
+        list_games(username, 25, "en")
+    except Exception:  # chess.com slow or down: today's session still works from what is analysed
+        pass
+
+
+def today_items(puzzles: list[dict], drills: list[dict], most: int = _TODAY_MOST) -> list[dict]:
+    """One sequence from both: a due puzzle, then two flash positions, and again, so the session has
+    rhythm; never the same mistake twice (a puzzle and a drill can come from the same moment)."""
+    seen = {p["id"] for p in puzzles}
+    drills = [d for d in drills if d["id"] not in seen]
+    out, pi, di = [], 0, 0
+    while len(out) < most and (pi < len(puzzles) or di < len(drills)):
+        if pi < len(puzzles):
+            out.append({**puzzles[pi], "kind": "puzzle"})
+            pi += 1
+        for _ in range(2):
+            if di < len(drills) and len(out) < most:
+                out.append({**drills[di], "kind": "drill"})
+                di += 1
+    return out
+
+
+@app.get("/api/today/{username}")
+def get_today(username: str, lang: str = "he", account: str = Depends(me)) -> dict:
+    """The home: today's session (due puzzles and flash positions in one sequence), the one thing to
+    focus on, and the latest moment from the player's games. New games keep being analysed meanwhile."""
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    L = i18n.get(lang)
+    key = username.lower()
+    at, _, _ = _game_lists.get(key, (0.0, 0, []))
+    if time.time() - at > _LIST_TTL and _profile_jobs.get(key, {}).get("status") != "running":
+        threading.Thread(target=_refresh_games, args=(username,), daemon=True).start()
+    accounts.connect(_db(), account, username)
+    _resolve_soon(username)
+    book, records = _flash_book(username, account)
+    due = PuzzleBook(REVIEWS_DIR, username, account).due(L)
+    drills = book.drills(records, L, n=8)  # its own mix, with a safe position or two among them
+    built = profiles.build(records, L)
+    job = {k: v for k, v in (_profile_jobs.get(key) or {}).items() if k != "tried"} or None
+    return {
+        "items": today_items(due["puzzles"], drills),
+        "focus": built["focus"],
+        "spot": (built["blind_spots"] or [None])[0],
+        "moment": gamelist.spotlight(records, L, time.time()),
+        "games": len(records),
+        "window": built["games"],  # the blind spots are counted over this many recent games
+        "build": job,
+        "flash_build": _flash_jobs.get(key),
+    }
+
+
+# ---------- labelling kernels and names: the evaluation set for the pattern engine ----------
+
+class LabelIn(BaseModel):
+    usable: bool = True
+    kernel: list[str] = []
+    motif: str | None = None
+    won: str | None = None
+
+
+@app.get("/label/{username}", response_class=HTMLResponse)
+def label_page_view(username: str, lang: str = "he") -> str:
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    return label_page(username, i18n.get(lang))
+
+
+@app.get("/api/labels/{username}")
+def get_labels(username: str, lang: str = "he") -> dict:
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    book = LabelBook(REVIEWS_DIR, username)
+    return {"items": book.items(i18n.get(lang)), "stats": book.stats()}
+
+
+@app.post("/api/labels/{username}/{lesson_id}")
+def post_label(username: str, lesson_id: str, req: LabelIn) -> dict:
+    if not _USERNAME_RE.match(username) or not _FLASH_ID_RE.match(lesson_id):
+        raise HTTPException(400, "invalid username or mistake id")
+    try:
+        return LabelBook(REVIEWS_DIR, username).save(lesson_id, req.model_dump())
+    except KeyError:
+        raise HTTPException(404, "no such analysed mistake") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.get("/api/flash/{username}")
+def get_flash(username: str, lang: str = "he", n: int = 10, pattern: str | None = None, account: str = Depends(me)) -> dict:
+    """Today's flash drills and the intuition score. New mistakes are analysed in the background
+    first; while that runs, `build` says how far it is."""
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    book, records = _flash_book(username, account)
+    return {"build": _flash_jobs.get(username.lower()), "games": len(records),
+            "drills": book.drills(records, i18n.get(lang), n=max(1, min(n, 20)), pattern=pattern), "score": book.score()}
+
+
+@app.post("/api/flash/{username}/{drill_id}")
+def answer_flash(username: str, drill_id: str, req: FlashAnswer, account: str = Depends(me)) -> dict:
+    """Record one answer: was the danger seen, and how fast. Returns the updated score."""
+    if not _USERNAME_RE.match(username) or not _FLASH_ID_RE.match(drill_id):
+        raise HTTPException(400, "invalid username or drill id")
+    return FlashBook(REVIEWS_DIR, username, account).record(drill_id, req.correct, max(0, min(req.ms, 60_000)),
+                                                   stages={"threat": req.threat, "defend": req.defend, "transfer": req.transfer})
+
+
+# ---------- personal puzzles ----------
+
+_PUZZLE_ID_RE = re.compile(r"^\d{5,20}-\d{1,4}$")
+
+
+class PuzzleAnswer(BaseModel):
+    correct: bool
+    lang: str = "he"
+
+
+@app.get("/api/puzzles/{username}")
+def get_puzzles(username: str, lang: str = "he", account: str = Depends(me)) -> dict:
+    """Today's puzzles from the player's own mistakes: the ones due again first, then new ones."""
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    return PuzzleBook(REVIEWS_DIR, username, account).due(i18n.get(lang))
+
+
+@app.post("/api/puzzles/{username}/{puzzle_id}")
+def answer_puzzle(username: str, puzzle_id: str, req: PuzzleAnswer, account: str = Depends(me)) -> dict:
+    """Record an answer and schedule the puzzle's next appearance."""
+    if not _USERNAME_RE.match(username) or not _PUZZLE_ID_RE.match(puzzle_id):
+        raise HTTPException(400, "invalid username or puzzle id")
+    return PuzzleBook(REVIEWS_DIR, username, account).answer(puzzle_id, req.correct, i18n.get(req.lang))
+
+
+# ---------- play the decisive moment again ----------
+
+_engines: rematch.Engines | None = None
+
+
+class RematchRequest(BaseModel):
+    fen: str
+    moves: list[str] = []
+    rating: int | None = None
+
+
+@app.post("/api/rematch")
+def rematch_move(req: RematchRequest) -> dict:
+    """The engine's reply (at the player's level) and a verdict on the player's last move."""
+    global _engines
+    if len(req.moves) > 2 * rematch.PLAYER_MOVES + 2:
+        raise HTTPException(400, "too many moves")
+    try:
+        chess.Board(req.fen)
+    except ValueError as e:
+        raise HTTPException(400, "invalid position") from e
+    if _engines is None:
+        _engines = rematch.Engines(find_stockfish())
+    try:
+        return rematch.play(_engines, req.fen, req.moves, req.rating)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.get("/api/explain")
+def explain_move(fen: str, san: str, lang: str = "he") -> dict:
+    """Why a move is good: what it does now, and where the engine's line pays off."""
+    global _engines
+    try:
+        chess.Board(fen).parse_san(san)
+    except ValueError as e:
+        raise HTTPException(400, "invalid position or move") from e
+    if _engines is None:
+        _engines = rematch.Engines(find_stockfish())
+    with _engines.lock:
+        _engines._ensure()
+        return explain(fen, san, _Probe(_engines.judge, depth=12), i18n.get(lang))
+
+
+@app.get("/api/languages")
+def languages() -> list[dict]:
+    """The languages the coach writes in, for the app's settings."""
+    return [{"code": L.code, "name": L.name, "rtl": L.rtl} for L in i18n.LANGS.values()]
+
+
+# Last, so every API route above wins: the web app itself (index.html at /).
+# ---------- the account: sign in by email, progress kept before accounts, privacy ----------
+
+class EmailIn(BaseModel):
+    email: str
+
+
+@app.get("/api/me")
+def get_me(account: str = Depends(me)) -> dict:
+    return accounts.info(_db(), account)
+
+
+# ---------- chess.com players: proof that one is yours, and asking not to be analysed (identity.py) ----------
+
+_resolved: dict[str, float] = {}
+
+
+def _resolve_soon(username: str) -> None:
+    """Look the player up on chess.com now and then (in the background): a new username moves everything."""
+    key = username.lower()
+    if time.time() - _resolved.get(key, 0) < identity.RECHECK_SECONDS:
+        return
+    _resolved[key] = time.time()
+
+    def run():
+        try:
+            identity.resolve(_db(), ChessComClient(), username)
+        except Exception:
+            pass  # chess.com not answering, or no such player: try again another day
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _player(username: str) -> str:
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "invalid chess.com username")
+    return username.lower()
+
+
+@app.get("/api/players/{username}")
+def get_player(username: str, account: str = Depends(me)) -> dict:
+    """What this account may say about a chess.com player: is it yours, and may it be analysed."""
+    name = _player(username)
+    return {"username": name, "mine": identity.owns(_db(), account, name), "excluded": identity.excluded(_db(), name)}
+
+
+@app.post("/api/players/{username}/verify")
+def verify_start(username: str, account: str = Depends(me)) -> dict:
+    """A one-time code to put in the Location field of the player's chess.com profile."""
+    name = _player(username)
+    try:
+        return {**identity.start(_db(), ChessComClient(), account, name), "minutes": identity.CHALLENGE_MINUTES}
+    except identity.NoSuchPlayer:
+        raise HTTPException(404, "no such chess.com player")
+    except httpx.HTTPError:
+        raise HTTPException(502, "chess.com did not answer, try again")
+
+
+@app.post("/api/players/{username}/check")
+def verify_check(username: str, account: str = Depends(me)) -> dict:
+    name = _player(username)
+    try:
+        status = identity.check(_db(), ChessComClient(), account, name)
+    except httpx.HTTPError:
+        raise HTTPException(502, "chess.com did not answer, try again")
+    return {"status": status, "mine": identity.owns(_db(), account, name)}
+
+
+@app.delete("/api/players/{username}")
+def verify_release(username: str, account: str = Depends(me)) -> dict:
+    identity.release(_db(), account, _player(username))
+    return {"mine": False}
+
+
+@app.post("/api/players/{username}/exclude")
+def player_exclude(username: str, account: str = Depends(me)) -> dict:
+    """The player (verified) asks not to be analysed: their analysis is deleted and not made again."""
+    name = _player(username)
+    try:
+        identity.exclude(_db(), REVIEWS_DIR, account, name)
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    _profile_jobs.pop(name, None)
+    _game_lists.pop(name, None)
+    return {"excluded": True}
+
+
+@app.delete("/api/players/{username}/exclude")
+def player_include(username: str, account: str = Depends(me)) -> dict:
+    name = _player(username)
+    try:
+        identity.include(_db(), account, name)
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    return {"excluded": False}
+
+
+@app.post("/api/auth/email")
+def sign_in_email(req: EmailIn, request: Request, account: str = Depends(me)) -> dict:
+    """Send a one-time sign-in link. Without a mail server, on this computer, the link comes back here."""
+    try:
+        token = accounts.start_login(_db(), req.email, account)
+    except ValueError:
+        raise HTTPException(400, "invalid email") from None
+    link = f"{str(request.base_url).rstrip('/')}/auth/verify?token={token}"
+    sent = mailer.send_login(req.email.strip().lower(), link)
+    return {"sent": sent, **({"dev_link": link} if not sent and _local(request) else {})}
+
+
+@app.get("/auth/verify")
+def verify_sign_in(token: str, request: Request) -> Response:
+    current = accounts.session_account(_db(), request.cookies.get(SESSION_COOKIE))
+    try:
+        account = accounts.finish_login(_db(), token, current)
+    except ValueError:
+        return RedirectResponse("/#/today?signin=expired", status_code=303)
+    out = RedirectResponse("/#/today?signin=ok", status_code=303)
+    if account != current:
+        accounts.end_session(_db(), request.cookies.get(SESSION_COOKIE))
+        _set_session(request, out, accounts.new_session(_db(), account))
+    return out
+
+
+@app.post("/api/auth/logout")
+def sign_out(request: Request, response: Response) -> dict:
+    """Sign out on this device: it continues as a new anonymous account."""
+    accounts.end_session(_db(), request.cookies.get(SESSION_COOKIE))
+    account = accounts.new_account(_db())
+    _set_session(request, response, accounts.new_session(_db(), account))
+    return accounts.info(_db(), account)
+
+
+@app.get("/auth/claim")
+def claim_progress(token: str, request: Request) -> Response:
+    """Adopt training kept before accounts (the link the server prints when it starts)."""
+    out = RedirectResponse("/#/today?claimed=1", status_code=303)
+    account = accounts.session_account(_db(), request.cookies.get(SESSION_COOKIE))
+    if account is None:
+        account = accounts.new_account(_db())
+        _set_session(request, out, accounts.new_session(_db(), account))
+    try:
+        accounts.claim(REVIEWS_DIR, _db(), token, account)
+    except ValueError:
+        return RedirectResponse("/#/today?claimed=0", status_code=303)
+    return out
+
+
+@app.get("/api/me/export")
+def export_me(account: str = Depends(me)) -> JSONResponse:
+    return JSONResponse(accounts.export(_db(), account),
+                        headers={"Content-Disposition": 'attachment; filename="blintchess-my-data.json"'})
+
+
+@app.delete("/api/me")
+def delete_me(request: Request, response: Response, account: str = Depends(me)) -> dict:
+    """Forget this account and everything it trained; the device continues as a new anonymous account."""
+    accounts.delete(REVIEWS_DIR, _db(), account)
+    fresh = accounts.new_account(_db())
+    _set_session(request, response, accounts.new_session(_db(), fresh))
+    return {"deleted": True}
+
+
+@app.get("/api/admin/usage")
+def admin_usage(request: Request, days: int = 30) -> dict:
+    """Spending (tokens, engine time) and recent background work. Only from this computer."""
+    if not _local(request):
+        raise HTTPException(403, "only from the server's own computer")
+    return {**usage.summary(_db(), max(1, min(days, 365))), "jobs": joblog.recent(_db(), 30)}
+
+
+@app.on_event("startup")
+def _mark_interrupted() -> None:
+    try:
+        n = joblog.interrupt_running(_db())
+        if n:
+            print(f"[BlintChess] {n} background job(s) did not finish before the last stop; they start again when asked for.", flush=True)
+    except Exception as e:
+        print(f"[BlintChess] could not check earlier jobs: {e}", flush=True)
+
+
+@app.on_event("startup")
+def _offer_claims() -> None:
+    """Training kept before accounts: print a one-time link that adopts it into the browser that opens it."""
+    try:
+        for name in accounts.legacy_players(REVIEWS_DIR, _db()):
+            token = accounts.claim_link(_db(), name)
+            print(f"[BlintChess] progress kept for {name} before accounts: open "
+                  f"http://127.0.0.1:8000/auth/claim?token={token} in your browser to keep it.", flush=True)
+    except Exception as e:  # never stop the server for this
+        print(f"[BlintChess] could not look for earlier progress: {e}", flush=True)
+
+
+if WEB_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
+
+
+def main() -> None:
+    import uvicorn
+
+    uvicorn.run("coach.server:app", host="127.0.0.1", port=8000)
+
+
+if __name__ == "__main__":
+    main()

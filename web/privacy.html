@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BlintChess Privacy</title>
+  <link rel="icon" type="image/png" href="icons/favicon.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@700;800&family=Inter:wght@400;600&display=swap">
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; background: #0A101D; color: #AAB5C8; font: 16px/1.7 Inter, "Segoe UI", sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 40px 16px 64px; }
+    h1 { font: 800 34px/1.2 Manrope, sans-serif; color: #F0F2F6; margin: 0 0 8px; }
+    h2 { font: 800 20px/1.3 Manrope, sans-serif; color: #F0F2F6; margin: 32px 0 6px; }
+    a { color: #FFAC42; }
+    li { margin: 4px 0; }
+    .muted { color: #8492A8; font-size: 14px; }
+  </style>
+</head>
+<body>
+<main>
+  <a href="./#/today">← BlintChess</a>
+  <h1>Privacy</h1>
+  <p class="muted">Short and plain. BlintChess is a training app; it is not affiliated with chess.com.</p>
+
+  <h2>What we store</h2>
+  <ul>
+    <li><b>Your account.</b> A random id and, only if you add it, your email (to send you sign-in links). No password, no name.</li>
+    <li><b>Your training.</b> Your answers to puzzles and drills, their schedule, your rewards and missions.</li>
+    <li><b>The chess.com username you enter.</b> It is a public name; we use it to fetch your public games.</li>
+    <li><b>Analysis of public games.</b> The engine's findings on the games in a player's public chess.com archive. Anyone who enters the same username sees the same analysis; it can be rebuilt at any time from the public games.</li>
+    <li><b>Proof that a chess.com player is you</b>, if you give it: chess.com's player number, linked to your account. We read your public profile once to find a one-time code you put there; we keep the number, not the profile.</li>
+    <li><b>Usage.</b> How much engine time and AI text each account used, to keep costs fair.</li>
+  </ul>
+
+  <h2>What we do not do</h2>
+  <ul>
+    <li>We never ask for your chess.com password.</li>
+    <li>Nothing runs during a live game: only finished games are analysed.</li>
+    <li>We do not sell your data or use it to train outside AI models.</li>
+    <li>A cookie keeps you signed in on this device. There are no advertising or tracking cookies.</li>
+  </ul>
+
+  <h2>Your choices</h2>
+  <ul>
+    <li><b>Download your data</b> (Settings → Your account): everything stored about your account, as a file.</li>
+    <li><b>Delete your account</b> (Settings → Your account): your account, your training and your usage are deleted, and so is the analysis of a username no other account uses.</li>
+    <li><b>Verify your chess.com player</b> (Settings → chess.com account): put a one-time code in the Location field of your chess.com profile. Your games then count as yours, and only you can make the choice below.</li>
+    <li><b>Ask us not to analyse your games</b> (after verifying): the analysis of your games is deleted, and the app refuses to analyse them again, for anyone, until you undo it.</li>
+    <li>Entering a username shows the analysis of that player's public games; it does not give access to anyone's account or training.</li>
+  </ul>
+
+  <h2>Questions</h2>
+  <p>Open an issue on the project's GitHub page.</p>
+</main>
+</body>
+</html>

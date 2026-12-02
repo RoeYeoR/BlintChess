@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BlintChess: train on your own games</title>
+  <meta name="description" content="BlintChess finds the moments that cost you in your chess.com games and turns them into training.">
+  <link rel="icon" type="image/png" href="icons/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600&display=swap">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-view="game">
+  <header>
+    <a class="brand" href="#/today"><img src="icons/logo.png" alt="" width="30" height="30"><b data-t="panel_title">BlintChess</b></a>
+    <nav class="tabs">
+      <button id="todayBtn" class="tab" type="button" aria-pressed="true"><img class="ti" src="icons/tiles/insight.png" alt=""><span data-t="today_tab">Today</span></button>
+      <button id="gameBtn" class="tab" type="button" aria-pressed="false"><img class="ti" src="icons/tiles/game.png" alt=""><span data-t="tab_game">Games</span></button>
+      <button id="profileBtn" class="tab" type="button" aria-pressed="false"><img class="ti" src="icons/tiles/improving.png" alt=""><span data-t="progress_tab">Progress</span></button>
+    </nav>
+    <div id="runBar" hidden></div>
+    <button id="settingsBtn" class="icon" type="button" aria-pressed="false" aria-label="Settings"><span data-ic="gear" data-size="20px"></span></button>
+  </header>
+
+  <form id="settings" hidden>
+    <div class="field"><label for="username" data-t="username_label">Your chess.com username</label>
+    <input id="username" autocomplete="off" spellcheck="false" dir="ltr" required></div>
+    <div class="field"><label for="lang" data-t="language_label">Language</label>
+    <select id="lang"></select></div>
+    <button class="btn" type="submit" data-t="save">Save</button>
+    <section id="account" class="account" aria-live="polite"></section>
+  </form>
+
+  <div id="whoBar" class="who-bar" hidden></div>
+  <section id="today" hidden aria-live="polite"></section>
+  <section id="profile" hidden aria-live="polite"></section>
+  <section id="puzzles" hidden aria-live="polite"></section>
+  <section id="flash" hidden aria-live="polite"></section>
+  <main id="status"></main>
+  <iframe id="report" title="BlintChess" hidden></iframe>
+
+  <script src="i18n.js"></script>
+  <script src="coach.js"></script>
+  <script src="sigils.js"></script>
+  <script src="pieces.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
