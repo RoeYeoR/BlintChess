@@ -203,6 +203,19 @@ class PuzzleBook:
             "next_due": min(upcoming) if upcoming else None,
         }
 
+    def for_theme(self, L: i18n.Lang, theme: str, n: int = 3, now: float | None = None,
+                  puzzles: list[dict] | None = None) -> list[dict]:
+        """Up to `n` puzzles that show `theme` and are not learned: those due again first, then new ones,
+        then those coming back soonest (a week's theme is practised even on a day nothing of it is due)."""
+        now = time.time() if now is None else now
+        schedule = self.schedule()
+        state = lambda p: schedule.get(p["id"], {"box": 0, "due": 0})  # noqa: E731
+        mine = [p for p in (puzzles if puzzles is not None else self.all(L, now))
+                if theme in (p.get("themes") or []) and state(p)["box"] < LEARNED]
+        mine.sort(key=lambda p: (0 if state(p)["box"] and state(p)["due"] <= now else 1 if not state(p)["box"] else 2,
+                                 state(p)["due"] or 0))
+        return mine[:n]
+
     def answer(self, puzzle_id: str, correct: bool, L: i18n.Lang, now: float | None = None) -> dict:
         now = time.time() if now is None else now
         schedule = self.schedule()

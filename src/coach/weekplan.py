@@ -1,6 +1,7 @@
 """The week's plan: one pattern to work on this week, its goal, and how the week is going.
 
-Which pattern: the one that cost the most games and is not yet strong (then the lower level, then the
+Which pattern: the weakest theme the games show (skills.py: the one missed and handed over most, with
+puzzles left to practise it), or, before the games are read for themes, the atlas pattern that cost the most games and is not yet strong (then the lower level, then the
 more recent). It stays the same all week, so the player knows what the week is about. A pattern whose
 goal was not reached carries over to a second week, never a third. A coach's focus, when there is one,
 is the week's pattern.
@@ -31,7 +32,8 @@ def week_start(now: float, tz: int = 0, sunday: bool = False) -> float:
 
 
 def choose(rows: list[dict], levels: dict[str, dict], history: list[dict]) -> str | None:
-    """The pattern for a new week. `rows` are the atlas's patterns (count, games, last_seen)."""
+    """The pattern for a new week. `rows` are the atlas's patterns (count, games, last_seen), or the
+    themes, each with a `weight` (how much it is needed) in place of the games."""
     if not rows:
         return None
     rank = lambda p: (levels.get(p) or {}).get("rank", 0)  # noqa: E731
@@ -43,16 +45,18 @@ def choose(rows: list[dict], levels: dict[str, dict], history: list[dict]) -> st
     recent = {h["pattern"] for h in history[-1:]}
     pool = [r for r in rows if rank(r["pattern"]) < 3 and r["pattern"] not in recent] or \
            [r for r in rows if rank(r["pattern"]) < 3] or rows
-    return min(pool, key=lambda r: (-r["games"], rank(r["pattern"]), r["last_seen"]))["pattern"]
+    return min(pool, key=lambda r: (-r.get("weight", r["games"]), rank(r["pattern"]), r["last_seen"]))["pattern"]
 
 
 def current(stored: dict, rows: list[dict], levels: dict[str, dict], start: float,
-            forced: str | None = None) -> tuple[dict, bool]:
+            forced: str | None = None, known: set[str] | None = None) -> tuple[dict, bool]:
     """This week's entry ({week, pattern, start_rank}) and whether it is new (to be saved). `forced`:
-    the coach's pattern, which is the week's pattern from the day it is set."""
+    the coach's pattern, which is the week's pattern from the day it is set. `known`: the patterns a week
+    already under way may keep (by default, `rows`), so a week does not change in its middle."""
     weeks = stored.get("weeks", [])
+    keep = known if known is not None else {r["pattern"] for r in rows}
     if weeks and weeks[-1]["week"] == start and (weeks[-1]["pattern"] == forced if forced
-                                                 else any(r["pattern"] == weeks[-1]["pattern"] for r in rows)):
+                                                 else weeks[-1]["pattern"] in keep):
         return weeks[-1], False
     history = [w for w in weeks if w["week"] < start]
     pattern = forced or choose(rows, levels, history)

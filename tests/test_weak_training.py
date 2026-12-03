@@ -50,12 +50,31 @@ def test_today_brings_the_weak_spots_and_an_answer_says_how_the_theme_goes(tmp_p
     monkeypatch.setattr(server, "_flash_jobs", {})
     monkeypatch.setattr(server, "_build_flash", lambda name: None)
     monkeypatch.setattr(server, "_game_lists", {"roey": (1e18, 25, [])})
-    for i in range(4):  # the fork missed in four games: the weakest theme
+    for i in range(4):  # the fork missed in four games: the weakest theme, so the week's
         save(tmp_path, f"60001{i}", [chance(30, FORK, "Nc7+", ["fork"])], end=i)
+    save(tmp_path, "600020", [chance(30, PIN, "Bb5", ["pin"])], end=9)  # the pin once: a weak spot, not the week's
     c = TestClient(server.app)
     d = c.get("/api/today/roey?lang=en").json()
     assert d["practice"][0] == {"theme": "fork", "name": "Fork"}
+    w = d["week"]
+    assert w["pattern"] == "theme:fork" and w["theme"] == "fork" and w["name"] == "Fork" and w["level"]["level"] == "new"
+    assert w["example"]["kernel"] == FORK
+    week = [x for x in d["items"] if x["why"] == "week"]
+    assert [x["id"] for x in week] == ["600013-c30"] and week[0]["kind"] == "puzzle" and d["plan"]["focus"] == 1
     weak = [x for x in d["items"] if x["why"] == "weak"]
-    assert weak and weak[0]["focus_theme"]["name"] == "Fork" and d["plan"]["weak"] == len(weak)
-    out = c.post(f"/api/puzzles/roey/{weak[0]['id']}", json={"correct": True, "lang": "en"}).json()
+    assert [x["focus_theme"]["name"] for x in weak] == ["Pin"] and d["plan"]["weak"] == 1
+    out = c.post(f"/api/puzzles/roey/{week[0]['id']}", json={"correct": True, "lang": "en"}).json()
     assert out["theme"] == {"theme": "fork", "name": "Fork", "right": 1, "tries": 1}
+    w = c.get("/api/today/roey?lang=en").json()["week"]  # the same theme all week, its answer counted
+    assert w["pattern"] == "theme:fork" and (w["right"], w["n"]) == (1, 1) and w["level"]["level"] == "practicing"
+
+
+def test_a_week_under_way_keeps_its_atlas_pattern_and_the_next_one_is_a_theme():
+    from coach import weekplan
+    rows = [{"pattern": "theme:fork", "weight": 2, "games": 0, "last_seen": 0},
+            {"pattern": "theme:pin", "weight": 1, "games": 0, "last_seen": 0}]
+    stored = {"weeks": [{"week": 100, "pattern": "fork:won", "start_rank": 0}]}
+    entry, new = weekplan.current(stored, rows, {}, 100, known={"fork:won", "theme:fork", "theme:pin"})
+    assert entry["pattern"] == "fork:won" and not new  # not changed in the middle of a week
+    entry, new = weekplan.current(stored, rows, {}, 200, known={"fork:won", "theme:fork", "theme:pin"})
+    assert entry["pattern"] == "theme:fork" and new  # the next week: the most needed theme

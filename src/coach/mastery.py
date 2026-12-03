@@ -81,6 +81,18 @@ def events(answers: list[dict], puzzles: dict, analyses: dict) -> dict[str, list
     return out
 
 
+def theme_events(puzzles_schedule: dict, puzzles: list[dict]) -> dict[str, list[tuple[float, str, bool]]]:
+    """Every answer on the puzzles that show a theme (fork, pin...), oldest first: (when, which puzzle, right)."""
+    out: dict[str, list[tuple[float, str, bool]]] = {}
+    for p in puzzles:
+        log = (puzzles_schedule.get(p["id"]) or {}).get("log") or []
+        for t in p.get("themes") or []:
+            out.setdefault(t, []).extend((at, p["id"], bool(ok)) for at, ok in log)
+    for evs in out.values():
+        evs.sort(key=lambda x: x[0])
+    return out
+
+
 def level(evs: list[tuple[float, str, bool]]) -> dict:
     """The level of one pattern, and the first thing the next level still needs."""
     if not evs:

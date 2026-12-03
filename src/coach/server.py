@@ -50,6 +50,7 @@ from .patterns import analyse_mistake, find_decoys
 from . import recurrence
 from .labels import LabelBook
 from .labels import page as label_page
+from . import puzzles as puzzles_mod
 from .puzzles import PuzzleBook
 from .gear import Wardrobe
 from .recap import weekly
@@ -820,27 +821,50 @@ def today_items(puzzles: list[dict], drills: list[dict], most: int = _TODAY_MOST
 
 
 def _week(username: str, account: str | None, book: FlashBook, records: list[dict], L: i18n.Lang, tz: int,
-          coach: dict | None) -> dict | None:
-    """This week's pattern (weekplan.py), kept for the whole week, with its goal and how the week goes."""
+          coach: dict | None, priority: list[str]) -> dict | None:
+    """This week's pattern (weekplan.py), kept for the whole week, with its goal and how the week goes.
+
+    The week's pattern is the player's weakest theme (`priority`, from skills.py) that still has puzzles
+    to practise; before the games are read for themes, the atlas pattern that cost most. A coach's focus
+    is an atlas pattern and wins over both."""
     now = time.time()
     rows = atlas(book, records, L)
     levels = _levels(username, account, book, L)
+    pbook = PuzzleBook(REVIEWS_DIR, username, account)
+    answers, schedule = book.answers(), pbook.schedule()
+    puzzles = pbook.all(L, now)
+    tevs = mastery.theme_events(schedule, puzzles)
+    live = {t for p in puzzles if (schedule.get(p["id"]) or {}).get("box", 0) < puzzles_mod.LEARNED for t in p.get("themes") or []}
+    themes = [t for t in priority if t in live]
+    trows = [{"pattern": f"theme:{t}", "weight": len(themes) - i, "games": 0, "last_seen": 0} for i, t in enumerate(themes)]
+    levels = {**levels, **{f"theme:{t}": mastery.describe(mastery.level(tevs.get(t, [])), L) for t in themes}}
     start = weekplan.week_start(now, tz, sunday=L.code == "he")
     stored = book.db.get(book.own, "plan", None, {}) or {}
-    entry, new = weekplan.current(stored, rows, levels, start, forced=coach["pattern"] if coach else None)
+    choice = rows if coach or not trows else trows
+    entry, new = weekplan.current(stored, choice, levels, start, forced=coach["pattern"] if coach else None,
+                                  known={r["pattern"] for r in rows + trows})
     if not entry:
         return None
     if new:
         book.db.put(book.own, "plan", weekplan.save(stored, entry))
     pattern = entry["pattern"]
-    answers, schedule = book.answers(), PuzzleBook(REVIEWS_DIR, username, account).schedule()
-    evs = mastery.events(answers, schedule, book.analyses()).get(pattern, [])
+    theme = pattern[6:] if pattern.startswith("theme:") else None
+    if theme:
+        evs = tevs.get(theme, [])
+        level = levels.get(pattern) or mastery.describe(mastery.level(evs), L)
+        first = pbook.for_theme(L, theme, 1, now, puzzles)
+        name = L.t(f"theme.{theme}")
+        example = {"kernel": first[0]["fen"], "orientation": first[0]["orientation"],
+                   "killer": {"from": None, "to": None}, "danger": []} if first else None
+    else:
+        evs = mastery.events(answers, schedule, book.analyses()).get(pattern, [])
+        level = levels.get(pattern) or mastery.describe(mastery.level([]), L)
+        row = next((r for r in rows if r["pattern"] == pattern), None)
+        name = row["name"] if row else (coach or {}).get("name", pattern)
+        example = row["example"] if row else None
     times = [a["at"] for a in answers if a.get("at")] + [t for e in schedule.values() for t, _ in e.get("log", [])]
-    level = levels.get(pattern) or mastery.describe(mastery.level([]), L)
-    row = next((r for r in rows if r["pattern"] == pattern), None)
     week = weekplan.progress(entry, level, evs, times, start, now)
-    return {"pattern": pattern, "name": row["name"] if row else (coach or {}).get("name", pattern),
-            "example": row["example"] if row else None, "by": "coach" if coach else "plan",
+    return {"pattern": pattern, "theme": theme, "name": name, "example": example, "by": "coach" if coach else "plan",
             **week, "goal_name": L.t(f"mastery.{week['goal']}") if week["goal"] else None}
 
 
@@ -862,12 +886,15 @@ def get_today(username: str, lang: str = "he", tz: int = 0, account: str = Depen
     drills = book.drills(records, L, n=8, due_only=True)  # due and new ones, with a safe position or two among them
     coach = _coach_focus(account, key, book, records, L)
     items = today_items(due["puzzles"], drills)
-    week = _week(username, account, book, records, L, max(-900, min(tz, 900)), coach)
-    if week:  # the week's pattern gets three places (as flash positions); the usual mix fills the rest
-        mine = book.drills(records, L, n=3, pattern=week["pattern"])
+    week = _week(username, account, book, records, L, max(-900, min(tz, 900)), coach, priority)
+    if week:  # the week's pattern gets three places (a theme's puzzles, or flash positions); the usual mix fills the rest
+        if week["theme"]:
+            mine = [{**m, "kind": "puzzle"} for m in PuzzleBook(REVIEWS_DIR, username, account).for_theme(L, week["theme"], 3)]
+        else:
+            mine = [{**m, "kind": "drill"} for m in book.drills(records, L, n=3, pattern=week["pattern"])]
         ids = {m["id"] for m in mine}
         rest = today_items([p for p in due["puzzles"] if p["id"] not in ids], [d for d in drills if d["id"] not in ids])
-        mine = [{**m, "kind": "drill", "why": "coach" if coach else "week"} for m in mine]
+        mine = [{**m, "why": "coach" if coach else "week"} for m in mine]
         if coach:  # the coach's pattern opens the session
             items = (mine + rest)[:_TODAY_MOST]
         else:  # spread through the session: first, fourth and seventh
