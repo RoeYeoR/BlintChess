@@ -21,6 +21,7 @@ import chess
 
 from . import db as dbs
 from . import i18n
+from . import mastery
 from .moves import legal_map
 from .patterns import ANALYSIS_VERSION, DECOY_VERSION
 from .recurrence import SCAN_VERSION
@@ -159,14 +160,17 @@ class FlashBook:
     # ---------- today's drills ----------
 
     def drills(self, records: list[dict], L: i18n.Lang, n: int = 10, now: float | None = None,
-               pattern: str | None = None, transfers: dict | None = None) -> list[dict]:
-        """Up to `n` drills: patterns answered wrong or slowly come back first, then ones not seen yet,
-        then the rest; one per mistake."""
+               pattern: str | None = None, transfers: dict | None = None, due_only: bool = False) -> list[dict]:
+        """Up to `n` drills, one per mistake: the ones due back come first (the longest overdue first),
+        then ones not seen yet, newest games first; then, unless `due_only` (the day's session), the rest.
+        Each says why it is there: "due" or "new" (mastery.py has the dates)."""
         now = now if now is not None else time.time()
         analyses = self.analyses()
+        answers = self.answers()
+        states = mastery.drill_states(answers)
         last: dict[str, dict] = {}
         times: dict[str, int] = {}
-        for a in self.answers():
+        for a in answers:
             last[a["id"]] = a
             times[a["id"]] = times.get(a["id"], 0) + 1
         out = []
@@ -179,10 +183,16 @@ class FlashBook:
                 if pattern and a.get("pattern") != pattern:
                     continue
                 prev = last.get(lid)
-                # 0: missed or slow last time; 1: never seen; 2: seen and quick
-                rank = 1 if prev is None else (0 if not prev["correct"] or prev["ms"] > 2500 else 2)
+                st = states.get(lid) or {"seen": False}
+                # 0: due back (the longest overdue first); 1: never seen (newest games first); 2: not due yet
+                rank = 1 if not st["seen"] else 0 if st["due"] <= now else 2
+                if due_only and rank == 2:
+                    continue
                 days = int((now - (rec.get("end_time") or now)) // DAY)
-                out.append((rank, -(rec.get("end_time") or 0), {
+                order = st["due"] if rank == 0 else -(rec.get("end_time") or 0)
+                out.append((rank, order, {
+                    "why": "due" if rank == 0 else "new" if rank == 1 else "early",
+                    "box": st.get("box", 0),
                     "id": lid,
                     "fen": a["fen"],
                     "kernel": a["kernel"],

@@ -450,7 +450,7 @@ async function loadToday() {
     main = `<h1>${escapeHtml(t("today_done_title"))}</h1><p class="today-sub">${escapeHtml(t("today_none"))}</p>`;
   } else {
     main = `<h1>${escapeHtml(t(doneToday ? "today_more_title" : "today_title"))}</h1>
-      <p class="today-sub">${escapeHtml(t("today_sub", { n, m: Math.max(1, Math.round(n * 0.7)) }))}</p>
+      <p class="today-sub">${escapeHtml(planText(d.plan, n))}</p>
       <button class="btn today-go" type="button" data-today="start">${escapeHtml(t(doneToday ? "today_more" : "today_start"))}</button>`;
   }
   const s = d.spot;
@@ -472,6 +472,24 @@ async function loadToday() {
     go("#/train");
   });
   if (!n && building) todayTimer = setTimeout(loadToday, 3000);
+}
+
+// "4 coming back · 6 new from your games · about 7 min": what the day holds, reviews first.
+function planText(plan, n) {
+  const m = Math.max(1, Math.round(n * 0.7));
+  if (!plan) return t("today_sub", { n, m });
+  return [plan.due ? t("today_plan_due", { n: plan.due }) : "", plan.new ? t("today_plan_new", { n: plan.new }) : "", t("today_min", { m })]
+    .filter(Boolean).join(" · ");
+}
+
+// Why this position is in today's session, beside the steps.
+const whyChip = (it) => (it?.why && ["due", "new", "coach"].includes(it.why) ? `<span class="why-chip ${it.why}">${escapeHtml(t(`why_${it.why}`))}</span>` : "");
+
+// A pattern's level after an answer: a level reached is said out loud; otherwise where it stands and what's next.
+function masteryHtml(m) {
+  if (!m?.pattern_name) return "";
+  if (m.up) return `<p class="fb-level up"><span class="lvl ${m.level}">${escapeHtml(m.name)}</span>${escapeHtml(t("level_up", { pattern: m.pattern_name, level: m.name }))}</p>`;
+  return `<p class="fb-level"><span class="lvl ${m.level}">${escapeHtml(m.name)}</span>${escapeHtml(m.pattern_name)}${m.next ? ` · <span class="muted">${escapeHtml(m.next)}</span>` : ""}</p>`;
 }
 
 function paintRunBar() {
@@ -778,7 +796,7 @@ function renderPuzzle() {
     ${gameLine(p.game, "", `<span class="tools">${flipBtn()}</span>`) || `<p class="src"><span class="tools">${flipBtn()}</span></p>`}
     <div class="pz-head"><span id="pzFace"></span><div class="bubble"><small>${Sg.svg(Sg.category(p.category))}${escapeHtml(p.name)}</small>${memoryLine(p, "puzzle")}<p class="pz-q">${escapeHtml(p.prompt)}</p></div></div>
     <div class="pz-board${flipCls()}" id="pzBoard">${boardHtml(p)}</div>
-    <aside class="panel" id="pzPanel"><div id="pzSteps">${stepsHtml(PZ_STEPS, 0)}</div>
+    <aside class="panel" id="pzPanel">${whyChip(p)}<div id="pzSteps">${stepsHtml(PZ_STEPS, 0)}</div>
       <div id="pzFb"><p class="fb-tip">${escapeHtml(t("pz_tip"))}</p></div>
       <div class="row" id="pzRow"><button class="ghost" type="button" data-pz="hint">${escapeHtml(t("hint"))}</button>
         <button class="ghost" type="button" data-pz="skip">${escapeHtml(t("pz_skip"))}</button>
@@ -837,6 +855,7 @@ async function attempt(from, to) {
   } catch { /* the answer still shows; only the schedule is lost */ }
   $("pzFb").innerHTML = fbCard({ tone: right ? "good gold" : "learn", head: right ? p.solved : t("pz_learn_head", { san: p.answer.san }),
     body: right ? "" : t("pz_learn_body"), why: true, note: schedule?.text || "" });
+  if (schedule?.mastery) $("pzFb").firstElementChild.insertAdjacentHTML("beforeend", masteryHtml(schedule.mastery));
   $("pzSteps").innerHTML = stepsHtml(PZ_STEPS, 1);
   const q = document.querySelector("#puzzles .pz-q");
   if (q) q.textContent = t("pz_after");  // the question is answered: now say what to look at
@@ -1031,7 +1050,7 @@ function renderDrill() {
     ${gameLine(dr.game, "", tools) || `<p class="src">${tools}</p>`}${memoryLine(dr, "drill")}
     <p class="fl-q" id="flQ">${escapeHtml(t(turn === "white" ? "flash_q_white" : "flash_q_black"))}</p>
     <div class="pz-board fl-board${flipCls()}" id="flBoard">${flashBoard(dr)}</div>
-    <aside class="panel" id="flPanel"><div id="flSteps"></div>
+    <aside class="panel" id="flPanel">${whyChip(dr)}<div id="flSteps"></div>
       <div id="flFb"><div class="row">${flBtn("safe", "flash_safe", "ghost")}${flBtn("unsure", "flash_unsure", "ghost")}</div></div></aside>`;
   Object.assign(fl, { answered: false, stage: "spot", sel: null, cur: null, posted: false, t0: performance.now() });
   clearTimeout(fl.timer);
@@ -1171,9 +1190,12 @@ async function completeDrill() {
   for (const k of ["threat", "defend", "transfer"]) if (c[k] != null) { fl.tally[k][1] += 1; if (c[k]) fl.tally[k][0] += 1; }
   try {
     const r = await fetch(`${SERVER}/api/flash/${encodeURIComponent(username)}/${dr.id}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...c, lang }),
     });
     fl.score = await r.json();
+    // where the pattern stands now, under the feedback (if this drill is still on screen)
+    const box = fl.drills[fl.i] === dr && document.querySelector("#flFb > .pz-fb");
+    if (box && fl.score?.mastery) box.insertAdjacentHTML("beforeend", masteryHtml(fl.score.mastery));
   } catch { /* the round goes on; only this answer is not saved */ }
 }
 
@@ -1429,7 +1451,8 @@ async function loadAtlas() {
       : escapeHtml(t("atlas_not_trained"));
     // the whole row practises the pattern; the button sits right under its name, next to the board
     return `<li class="pat" data-train="${escapeHtml(p.pattern)}">${kernelThumb(p.example)}
-      <div class="pinfo"><b>${escapeHtml(p.name)}</b>
+      <div class="pinfo"><b>${escapeHtml(p.name)}${p.mastery ? ` <span class="lvl ${p.mastery.level}">${escapeHtml(p.mastery.name)}</span>` : ""}</b>
+        ${p.mastery?.next && p.mastery.level !== "new" ? `<span class="lvl-next">${escapeHtml(p.mastery.next)}</span>` : ""}
         <span class="muted">${escapeHtml(p.count === 1 ? t("atlas_once") : t("atlas_count", { n: p.count }))} · ${escapeHtml(seen)}</span>
         <span class="known">${known}</span>${gamesLine(d.transfer?.patterns?.[p.pattern]) ? `<span class="muted">${escapeHtml(gamesLine(d.transfer.patterns[p.pattern]))}</span>` : ""}
         <button class="btn pat-go" type="button">${escapeHtml(t("atlas_train"))}</button></div></li>`;

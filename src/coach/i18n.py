@@ -353,6 +353,13 @@ HE_STRINGS = {
     "pz.back_in.one": "הפאזל יחזור אליך מחר.",
     "pz.back_in.many": "הפאזל יחזור אליך בעוד {count} ימים.",
     "pz.learned": "נלמד! הפאזל הזה יוצא מהסבב.",
+    "mastery.new": "חדש", "mastery.practicing": "בתרגול", "mastery.reliable": "יציב", "mastery.strong": "חזק",
+    "mastery.need.first": "עוד לא תורגל",
+    "mastery.need.next_right": "לקראת {next}: לפתור נכון את הבא",
+    "mastery.need.positions": "לקראת {next}: נכון ב-{have} מתוך {of} עמדות שונות",
+    "mastery.need.days": "לקראת {next}: נכון ב-{have} מתוך {of} ימים שונים",
+    "mastery.need.week": "לקראת {next}: להמשיך לפתור נכון גם בעוד שבוע",
+    "mastery.need.accuracy": "לקראת {next}: עוד כמה תשובות נכונות ברצף",
 
     # why a move is good
     "why.later": "ואז, אחרי {line}, {san} {rest}.",
@@ -667,6 +674,13 @@ EN_STRINGS = {
     "pz.back_in.one": "This puzzle comes back tomorrow.",
     "pz.back_in.many": "This puzzle comes back in {count} days.",
     "pz.learned": "Learned! This puzzle leaves the rotation.",
+    "mastery.new": "New", "mastery.practicing": "Practicing", "mastery.reliable": "Reliable", "mastery.strong": "Strong",
+    "mastery.need.first": "Not practised yet",
+    "mastery.need.next_right": "Toward {next}: get the next one right",
+    "mastery.need.positions": "Toward {next}: right on {have} of {of} different positions",
+    "mastery.need.days": "Toward {next}: right on {have} of {of} different days",
+    "mastery.need.week": "Toward {next}: keep getting it right a week from now",
+    "mastery.need.accuracy": "Toward {next}: a few more right in a row",
 
     "why.later": "Then, after {line}, {san} {rest}.",
     "why.gain.one": "By the end of the line ({line}) you are a pawn up.",

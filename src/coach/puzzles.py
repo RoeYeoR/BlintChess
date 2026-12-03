@@ -133,6 +133,7 @@ class PuzzleBook:
             entry["box"] = 1
             entry["wrong"] = entry.get("wrong", 0) + 1
         entry["last"], entry["last_correct"] = now, correct  # for the weekly recap
+        entry["log"] = [*entry.get("log", []), [now, bool(correct)]][-20:]  # every try, for the pattern's mastery
         wait = INTERVALS.get(entry["box"])
         entry["due"] = now + wait if wait else None
         schedule[puzzle_id] = entry

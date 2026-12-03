@@ -38,10 +38,11 @@ from . import jobs as joblog
 from . import lichess
 from . import limits
 from . import mailer
+from . import mastery
 from . import usage
 from .enginecache import EngineCache, engine_id
 from . import profile as profiles
-from .flash import FlashBook, atlas
+from .flash import FlashBook, atlas, pattern_name
 from . import games as gamelist
 from .patterns import analyse_mistake, find_decoys
 from . import recurrence
@@ -689,6 +690,7 @@ class FlashAnswer(BaseModel):
     threat: bool | None = None  # found the punishing move
     defend: bool | None = None  # found a move that held
     transfer: bool | None = None  # saw the same pattern in a puzzle
+    lang: str = "he"  # for the pattern's level in the answer
 
 
 def _flash_book(username: str, account: str | None = None) -> tuple[FlashBook, list[dict]]:
@@ -709,7 +711,32 @@ def get_atlas(username: str, lang: str = "he", account: str = Depends(me)) -> di
     if not _USERNAME_RE.match(username):
         raise HTTPException(400, "invalid chess.com username")
     book, records = _flash_book(username, account)
-    return {"build": _flash_jobs.get(username.lower()), "patterns": atlas(book, records, i18n.get(lang))}
+    L = i18n.get(lang)
+    levels = _levels(username, account, book, L)
+    patterns = atlas(book, records, L)
+    for p in patterns:  # how well each is known: new, practicing, reliable, strong, and what the next level needs
+        p["mastery"] = levels.get(p["pattern"]) or mastery.describe(mastery.level([]), L)
+    return {"build": _flash_jobs.get(username.lower()), "patterns": patterns}
+
+
+def _levels(username: str, account: str | None, book: FlashBook, L: i18n.Lang) -> dict[str, dict]:
+    """Every pattern's level, from this person's drill and puzzle answers (mastery.py)."""
+    return mastery.all_levels(book.answers(), PuzzleBook(REVIEWS_DIR, username, account).schedule(), book.analyses(), L)
+
+
+def _with_mastery(username: str, account: str | None, item_id: str, L: i18n.Lang, save) -> dict:
+    """Save one answer (`save()`), and say what it did to its pattern's level."""
+    book = FlashBook(REVIEWS_DIR, username, account)
+    a = book.analyses().get(item_id) or {}
+    pattern = a.get("pattern")
+    before = _levels(username, account, book, L).get(pattern) if pattern else None
+    out = save()
+    if pattern:
+        after = _levels(username, account, book, L).get(pattern)
+        if after:
+            out["mastery"] = {**mastery.change(before, after), "pattern": pattern,
+                              "pattern_name": pattern_name(a["motif"], a["won"], L) if a.get("motif") else None}
+    return out
 
 
 @app.get("/api/transfer/{username}")
@@ -737,20 +764,37 @@ def _refresh_games(username: str) -> None:
 
 
 def today_items(puzzles: list[dict], drills: list[dict], most: int = _TODAY_MOST) -> list[dict]:
-    """One sequence from both: a due puzzle, then two flash positions, and again, so the session has
-    rhythm; never the same mistake twice (a puzzle and a drill can come from the same moment)."""
+    """One sequence from both. What is due back comes first (reviews are what repetition is for), then
+    new positions fill the rest; with `most` reviews waiting there is nothing new that day. In each part
+    a puzzle, then two flash positions, and again, so the session has rhythm; never the same mistake twice
+    (a puzzle and a drill can come from the same moment), and not the same pattern twice in a row when
+    another can come between. Each item says why it is there ("due" or "new")."""
     seen = {p["id"] for p in puzzles}
     drills = [d for d in drills if d["id"] not in seen]
-    out, pi, di = [], 0, 0
-    while len(out) < most and (pi < len(puzzles) or di < len(drills)):
-        if pi < len(puzzles):
-            out.append({**puzzles[pi], "kind": "puzzle"})
-            pi += 1
-        for _ in range(2):
-            if di < len(drills) and len(out) < most:
-                out.append({**drills[di], "kind": "drill"})
-                di += 1
-    return out
+    review = lambda x, kind: bool(x.get("last")) if kind == "puzzle" else x.get("why") == "due"  # noqa: E731
+
+    def rhythm(ps: list[dict], ds: list[dict], room: int) -> list[dict]:
+        out, pi, di = [], 0, 0
+        while len(out) < room and (pi < len(ps) or di < len(ds)):
+            if pi < len(ps):
+                out.append({**ps[pi], "kind": "puzzle"})
+                pi += 1
+            for _ in range(2):
+                if di < len(ds) and len(out) < room:
+                    out.append({**ds[di], "kind": "drill"})
+                    di += 1
+        return out
+
+    due = rhythm([p for p in puzzles if review(p, "puzzle")], [d for d in drills if review(d, "drill")], most)
+    new = rhythm([p for p in puzzles if not review(p, "puzzle")], [d for d in drills if not review(d, "drill")], most - len(due))
+    items = [{**x, "why": "due"} for x in due] + [{**x, "why": "new"} for x in new]
+    for i in range(1, len(items) - 1):  # interleave: a pattern twice in a row swaps with the next other one
+        pat = items[i].get("pattern")
+        if pat and pat == items[i - 1].get("pattern"):
+            j = next((k for k in range(i + 1, len(items)) if items[k].get("pattern") != pat), None)
+            if j is not None:
+                items[i], items[j] = items[j], items[i]
+    return items
 
 
 @app.get("/api/today/{username}")
@@ -767,18 +811,20 @@ def get_today(username: str, lang: str = "he", account: str = Depends(me)) -> di
     _connect(account, username)
     book, records = _flash_book(username, account)
     due = PuzzleBook(REVIEWS_DIR, username, account).due(L)
-    drills = book.drills(records, L, n=8)  # its own mix, with a safe position or two among them
+    drills = book.drills(records, L, n=8, due_only=True)  # due and new ones, with a safe position or two among them
     coach = _coach_focus(account, key, book, records, L)
     items = today_items(due["puzzles"], drills)
     if coach:  # the coach's pattern opens the session (as flash positions); the usual mix fills the rest
         mine = book.drills(records, L, n=3, pattern=coach["pattern"])
         ids = {m["id"] for m in mine}
         rest = today_items([p for p in due["puzzles"] if p["id"] not in ids], [d for d in drills if d["id"] not in ids])
-        items = ([{**m, "kind": "drill"} for m in mine] + rest)[:_TODAY_MOST]
+        items = ([{**m, "kind": "drill", "why": "coach"} for m in mine] + rest)[:_TODAY_MOST]
     built = profiles.build(records, L)
     job = {k: v for k, v in (_profile_jobs.get(key) or {}).items() if k != "tried"} or None
     return {
         "items": items,
+        # the plan in two numbers: positions coming back, and new ones from the games
+        "plan": {"due": sum(1 for x in items if x.get("why") == "due"), "new": sum(1 for x in items if x.get("why") != "due")},
         "focus": built["focus"],
         "spot": (built["blind_spots"] or [None])[0],
         "moment": gamelist.spotlight(records, L, time.time()),
@@ -842,8 +888,8 @@ def answer_flash(username: str, drill_id: str, req: FlashAnswer, account: str = 
     """Record one answer: was the danger seen, and how fast. Returns the updated score."""
     if not _USERNAME_RE.match(username) or not _FLASH_ID_RE.match(drill_id):
         raise HTTPException(400, "invalid username or drill id")
-    return FlashBook(REVIEWS_DIR, username, account).record(drill_id, req.correct, max(0, min(req.ms, 60_000)),
-                                                   stages={"threat": req.threat, "defend": req.defend, "transfer": req.transfer})
+    return _with_mastery(username, account, drill_id, i18n.get(req.lang), lambda: FlashBook(REVIEWS_DIR, username, account).record(
+        drill_id, req.correct, max(0, min(req.ms, 60_000)), stages={"threat": req.threat, "defend": req.defend, "transfer": req.transfer}))
 
 
 # ---------- personal puzzles ----------
@@ -869,7 +915,8 @@ def answer_puzzle(username: str, puzzle_id: str, req: PuzzleAnswer, account: str
     """Record an answer and schedule the puzzle's next appearance."""
     if not _USERNAME_RE.match(username) or not _PUZZLE_ID_RE.match(puzzle_id):
         raise HTTPException(400, "invalid username or puzzle id")
-    return PuzzleBook(REVIEWS_DIR, username, account).answer(puzzle_id, req.correct, i18n.get(req.lang))
+    L = i18n.get(req.lang)
+    return _with_mastery(username, account, puzzle_id, L, lambda: PuzzleBook(REVIEWS_DIR, username, account).answer(puzzle_id, req.correct, L))
 
 
 # ---------- play the decisive moment again ----------
