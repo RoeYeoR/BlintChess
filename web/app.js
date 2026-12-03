@@ -552,6 +552,7 @@ function makeDraggable(root, { selector, attr, canPick, targets, onMove }) {
     const img = cell.querySelector("img.pcs");
     if (!img || !canPick(from)) return;
     d = { from, cell, img, x: e.clientX, y: e.clientY, moved: false, ghost: null, tg: targets(from), id: e.pointerId };
+    cell.classList.add("held");  // the square turns grey and the piece grows while it is held
   });
   root.addEventListener("pointermove", (e) => {
     if (!d || e.pointerId !== d.id) return;
@@ -562,8 +563,8 @@ function makeDraggable(root, { selector, attr, canPick, targets, onMove }) {
       d.w = r.width; d.h = r.height;
       d.ghost = d.img.cloneNode();
       d.ghost.className = `${d.img.className} drag-ghost`;
-      d.ghost.style.width = `${r.width * 1.12}px`;
-      d.ghost.style.height = `${r.height * 1.12}px`;
+      d.ghost.style.width = `${r.width * 1.15}px`;
+      d.ghost.style.height = `${r.height * 1.15}px`;
       document.body.append(d.ghost);
       d.img.style.opacity = ".25";
       try { root.setPointerCapture(d.id); } catch { /* the move still works without capture */ }
@@ -575,6 +576,7 @@ function makeDraggable(root, { selector, attr, canPick, targets, onMove }) {
     if (!d || e.pointerId !== d.id) return;
     const g = d;
     d = null;
+    g.cell.classList.remove("held");  // back to its own size
     if (!g.moved) return;  // a tap: the click handler has it
     g.ghost.remove();
     g.img.style.opacity = "";
@@ -584,9 +586,75 @@ function makeDraggable(root, { selector, attr, canPick, targets, onMove }) {
     const to = document.elementFromPoint(e.clientX, e.clientY)?.closest(selector)?.dataset[attr];
     if (to && to !== g.from && (g.tg == null || g.tg.includes(to))) onMove(g.from, to);
   };
-  root.addEventListener("pointerup", (e) => end(e));
-  root.addEventListener("pointercancel", (e) => end(e, true));
+  window.addEventListener("pointerup", (e) => end(e));  // also when the press ends off the board
+  window.addEventListener("pointercancel", (e) => end(e, true));
 }
+
+// ---------- your own arrows: right-click and drag, as on a real analysis board ----------
+// Right-press on a square and release on another: an arrow between them (a knight's jump bends like the
+// knight). Release on the same square: a circle on it. The same arrow or circle again removes it, and a
+// left click anywhere on the board clears them all. They are the player's notes and never change the
+// position; a new position starts clean.
+function userArrows(root, selector) {
+  let from = null, preview = null;
+  const boardOf = (cell) => cell.parentElement;
+  const center = (cell) => [(cell.offsetLeft + cell.offsetWidth / 2) / cell.offsetWidth,
+    (cell.offsetTop + cell.offsetHeight / 2) / cell.offsetHeight];  // in cells, so resizing needs no redraw
+  const layer = (board) => {
+    let svg = board.querySelector(":scope > svg.ua");
+    if (!svg) {
+      board.insertAdjacentHTML("beforeend", `<svg class="ua" viewBox="0 0 8 8" aria-hidden="true"><defs><marker id="ua-head" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0 0L10 5L0 10z" fill="rgba(255,172,66,.85)"/></marker></defs></svg>`);
+      svg = board.querySelector(":scope > svg.ua");
+    }
+    return svg;
+  };
+  const shape = (a, b, cls = "") => {
+    if (a === b) {
+      const [x, y] = center(a);
+      return `<circle class="${cls}" cx="${x}" cy="${y}" r=".44" fill="none" stroke="rgba(255,172,66,.85)" stroke-width=".08"/>`;
+    }
+    const [x1, y1] = center(a), [x2, y2] = center(b);
+    const dx = Math.round(x2 - x1), dy = Math.round(y2 - y1);
+    // a knight's jump: along the long side first, then the short one
+    const pts = (Math.abs(dx) === 1 && Math.abs(dy) === 2) ? [[x1, y1], [x1, y2], [x2, y2]]
+      : (Math.abs(dx) === 2 && Math.abs(dy) === 1) ? [[x1, y1], [x2, y1], [x2, y2]] : [[x1, y1], [x2, y2]];
+    const [px, py] = pts[pts.length - 2], len = Math.hypot(x2 - px, y2 - py), k = 0.32 / len;
+    pts[pts.length - 1] = [x2 - (x2 - px) * k, y2 - (y2 - py) * k];  // the head ends inside the square
+    return `<polyline class="${cls}" points="${pts.map((q) => q.join(",")).join(" ")}" fill="none" stroke="rgba(255,172,66,.85)" stroke-width=".17" stroke-linejoin="round" marker-end="url(#ua-head)"/>`;
+  };
+  const cellAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest(selector);
+  root.addEventListener("contextmenu", (e) => { if (e.target.closest(selector)) e.preventDefault(); });
+  root.addEventListener("pointerdown", (e) => {
+    const cell = e.target.closest(selector);
+    if (!cell) return;
+    if (e.button === 0) { boardOf(cell).querySelector(":scope > svg.ua")?.remove(); return; }
+    if (e.button !== 2) return;
+    e.preventDefault();
+    from = cell;
+  });
+  root.addEventListener("pointermove", (e) => {
+    if (!from || !(e.buttons & 2)) return;
+    const to = cellAt(e);
+    preview?.remove(); preview = null;
+    if (!to || to === from || boardOf(to) !== boardOf(from)) return;
+    const svg = layer(boardOf(from));
+    svg.insertAdjacentHTML("beforeend", shape(from, to, "ua-preview"));
+    preview = svg.lastElementChild;
+  });
+  window.addEventListener("pointerup", (e) => {
+    if (!from || e.button !== 2) return;
+    const a = from, to = cellAt(e);
+    from = null; preview?.remove(); preview = null;
+    if (!to || boardOf(to) !== boardOf(a)) return;
+    const svg = layer(boardOf(a)), key = `${a.dataset.sq || a.dataset.fsq}-${to.dataset.sq || to.dataset.fsq}`;
+    const old = svg.querySelector(`[data-k="${key}"]`);
+    if (old) { old.remove(); return; }  // drawn again: gone
+    svg.insertAdjacentHTML("beforeend", shape(a, to));
+    svg.lastElementChild.dataset.k = key;
+  });
+}
+userArrows($("puzzles"), "#pzBoard [data-sq]");
+userArrows($("flash"), "#flBoard [data-fsq]");
 
 // ---------- personal puzzles: your own mistakes, until they stick ----------
 

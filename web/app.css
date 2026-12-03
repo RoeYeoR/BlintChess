@@ -555,6 +555,15 @@ img.pcs.pw { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
   filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .5)) !important; }
 .pz-board .tgt::after { content: ""; position: absolute; inset: 37%; border-radius: 50%; background: rgba(255, 172, 66, .6); pointer-events: none; z-index: 2; }
 .pz-board .tgt.capt::after { inset: 5%; background: none; border: 3px solid rgba(255, 172, 66, .7); }
+/* the piece in your hand: its square turns light grey and the piece grows a little (back on release) */
+.pz-board .sel, .pz-board .held, .fl-board .sel { box-shadow: inset 0 0 0 999px rgba(176, 176, 176, .62); }
+.pz-board img.pcs { transition: transform .09s ease-out; }
+.pz-board > button.held { overflow: visible; z-index: 4; }
+.pz-board .held img.pcs { transform: scale(1.15); }
+.pz-board.flipped .held img.pcs { transform: rotate(180deg) scale(1.15); }
+/* your own arrows and circles (right-click) */
+.pz-board svg.ua { z-index: 5; pointer-events: none; }
+.pz-board svg.ua .ua-preview { opacity: .6; }
 
 
 /* ======================================================================================================
