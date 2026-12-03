@@ -27,6 +27,12 @@
     <input id="username" autocomplete="off" spellcheck="false" dir="ltr" required></div>
     <div class="field"><label for="lang" data-t="language_label">Language</label>
     <select id="lang"></select></div>
+    <div class="field"><span class="lbl" id="boardThemeLbl" data-t="board_theme_label">Board colours</span>
+    <div class="themes" role="radiogroup" aria-labelledby="boardThemeLbl">
+      <button type="button" role="radio" data-board-theme="navy"><i style="--l:#D8D2C7;--d:#34425C"></i><span data-t="board_theme_navy">Navy &amp; Cream</span></button>
+      <button type="button" role="radio" data-board-theme="walnut"><i style="--l:#BEA987;--d:#75695D"></i><span data-t="board_theme_walnut">Old Walnut</span></button>
+      <button type="button" role="radio" data-board-theme="honey"><i style="--l:#C9B79B;--d:#6B7180"></i><span data-t="board_theme_honey">Honey Crumb</span></button>
+    </div></div>
     <button class="btn" type="submit" data-t="save">Save</button>
     <section id="account" class="account" aria-live="polite"></section>
   </form>

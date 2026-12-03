@@ -349,6 +349,21 @@ function applyLang() {
   $("settingsBtn").setAttribute("aria-label", t("settings"));
 }
 
+// The board's colours (Settings): applied at once and kept in this browser.
+const BOARD_THEMES = ["navy", "walnut", "honey"];
+function applyBoardTheme(name) {
+  const theme = BOARD_THEMES.includes(name) ? name : "navy";
+  document.documentElement.dataset.board = theme;
+  document.querySelectorAll("[data-board-theme]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.boardTheme === theme)));
+}
+applyBoardTheme(store.get("boardTheme"));
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-board-theme]");
+  if (!b) return;
+  store.set({ boardTheme: b.dataset.boardTheme });
+  applyBoardTheme(b.dataset.boardTheme);
+});
+
 // ---------- views: the game, the profile, puzzles ----------
 
 let view = "game";

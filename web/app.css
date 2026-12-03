@@ -157,7 +157,7 @@ input, select {
   border-radius: var(--r-sm); overflow: hidden; box-shadow: 0 0 0 1px var(--line-2), 0 12px 30px rgba(0, 0, 0, .35); }
 .pz-board button { border: 0; padding: 0; margin: 0; display: grid; place-items: center; cursor: default;
   font: normal 10.5cqw/1 "Segoe UI Symbol", "Noto Sans Symbols 2", serif; }
-.pz-board .l { background: #D8D2C7; } .pz-board .d { background: #34425C; }
+.pz-board .l { background: var(--sq-l); } .pz-board .d { background: var(--sq-d); }
 .pz-board .w { color: #fbfbf8; text-shadow: 0 0 1px #111, 0 0 1px #111, 0 1px 1px #111; } .pz-board .b { color: #10151a; }
 .pz-board .sel { box-shadow: inset 0 0 0 3px var(--amber); }
 .pz-board .wrong { box-shadow: inset 0 0 0 3px var(--bad); }
@@ -223,9 +223,9 @@ input, select {
 .thumb { display: grid; grid-template-columns: repeat(8, 12px); grid-template-rows: repeat(8, 12px); direction: ltr;
   border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px var(--line-2); }
 .thumb i { display: grid; place-items: center; font: normal 11px/1 "Segoe UI Symbol", "Noto Sans Symbols 2", serif; font-style: normal; }
-.thumb .l { background: #D8D2C7; } .thumb .d { background: #34425C; } .thumb .pcs { width: 100%; height: 100%; }
+.thumb .l { background: var(--sq-l); } .thumb .d { background: var(--sq-d); } .thumb .pcs { width: 100%; height: 100%; }
 .thumb .w { color: #fbfbf8; text-shadow: 0 0 1px #111, 0 0 1px #111; } .thumb .b { color: #10151a; }
-.thumb .mv { background: color-mix(in srgb, #FFAC42 45%, #D8D2C7); } .thumb .d.mv { background: color-mix(in srgb, #FFAC42 40%, #34425C); }
+.thumb .mv { background: color-mix(in srgb, #FFAC42 45%, var(--sq-l)); } .thumb .d.mv { background: color-mix(in srgb, #FFAC42 40%, var(--sq-d)); }
 .thumb .dg { box-shadow: inset 0 0 0 1.5px var(--bad); }
 .pinfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pinfo b { font-weight: 700; color: var(--ink); line-height: 1.3; }
@@ -1027,3 +1027,16 @@ header { flex-shrink: 0; }
 }
 @media (max-width: 720px) { [data-size] { display: none !important; } }
 .tool:disabled { opacity: .4; cursor: default; }
+
+/* ---------- the board's colours, chosen in Settings (palettes from GPT: docs/design/board-colors) ---------- */
+:root { --sq-l: #D8D2C7; --sq-d: #34425C; }
+:root[data-board="walnut"] { --sq-l: #BEA987; --sq-d: #75695D; }
+:root[data-board="honey"] { --sq-l: #C9B79B; --sq-d: #6B7180; }
+form .field > .lbl { font-weight: 600; }
+.themes { display: flex; gap: 12px; flex-wrap: wrap; }
+.themes button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; border-radius: 12px; cursor: pointer;
+  background: var(--raised); border: 2px solid transparent; color: var(--text-2); font: 600 12.5px/1.2 var(--f-body); }
+.themes button:hover { color: var(--ink); }
+.themes button[aria-checked="true"] { border-color: var(--amber); color: var(--ink); }
+.themes i { display: block; width: 56px; height: 56px; border-radius: 6px; box-shadow: 0 0 0 3px #E9A12A, 0 3px 8px rgba(0,0,0,.4);
+  background: conic-gradient(var(--d) 0 25%, var(--l) 0 50%, var(--d) 0 75%, var(--l) 0) 0 0 / 50% 50%; }
