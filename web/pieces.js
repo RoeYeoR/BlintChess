@@ -5,10 +5,11 @@
 // the earlier drawn-SVG set, so every board keeps calling it the same way.)
 
 // A second set, "Porcelain & Ink" (white porcelain and navy porcelain with gold rims), lives in
-// pieces/porcelain/; the player picks the set in Settings and use() switches every board at once.
+// pieces/porcelain/, and "Ribbon Silver" (the Metal set wrapped in the logo's golden ribbon) in
+// pieces/ribbon/; the player picks the set in Settings and use() switches every board at once.
 
 (() => {
-  const SETS = { metal: "pieces/", porcelain: "pieces/porcelain/" };
+  const SETS = { metal: "pieces/", ribbon: "pieces/ribbon/", porcelain: "pieces/porcelain/" };
   let dir = SETS.metal;
   const src = (ch) => `${dir}${ch === ch.toLowerCase() ? "b" : "w"}${ch.toUpperCase()}.png`;
   function svg(ch, cls = "pcs") {
