@@ -28,7 +28,7 @@ import chess.engine
 
 from . import i18n
 from .analysis import Engine
-from .tags import VALUES
+from .tags import VALUES, real_target
 
 MOTIFS = (
     "mate", "double_check", "discovered_check", "check", "fork", "pin", "skewer", "discovered_attack",
@@ -124,6 +124,15 @@ def _pins_and_skewers(L: i18n.Lang, after: chess.Board, square: chess.Square) ->
             continue
         fv = 100 if front.piece_type == chess.KING else VALUES[front.piece_type]
         bv = 100 if back.piece_type == chess.KING else VALUES[back.piece_type]
+        # Only a pin or skewer that costs something: with the front piece gone, the slider must really
+        # threaten the back one (the king, a piece worth more than the slider, or an undefended one). A queen
+        # "pinning" a pawn to a rook the king defends pins nothing. A pawn on the line's file can still push.
+        gone = after.copy(stack=False)
+        gone.remove_piece_at(line[0])
+        if not real_target(gone, square, line[1]):
+            continue
+        if front.piece_type == chess.PAWN and d[0] == 0 and back.piece_type != chess.KING:
+            continue
         if bv > fv and _valuable(back) and front.piece_type != chess.KING:
             pins.append(L.t("pin_target", front=_on(L, after, line[0]), back=L.piece(back.piece_type)))
         elif fv > bv and _valuable(front) and _valuable(back):
@@ -132,8 +141,11 @@ def _pins_and_skewers(L: i18n.Lang, after: chess.Board, square: chess.Square) ->
 
 
 def _attacked_valuable(board: chess.Board, attacker_sq: chess.Square) -> set[chess.Square]:
+    """Valuable enemy pieces the piece on `attacker_sq` really threatens (see tags.real_target): a defended
+    piece worth no more than the attacker is not under attack in any way worth saying."""
     color = board.piece_at(attacker_sq).color
-    return {s for s in board.attacks(attacker_sq) if board.piece_at(s) and board.piece_at(s).color != color and _valuable(board.piece_at(s))}
+    return {s for s in board.attacks(attacker_sq) if board.piece_at(s) and board.piece_at(s).color != color
+            and _valuable(board.piece_at(s)) and real_target(board, attacker_sq, s)}
 
 
 @dataclass
@@ -269,6 +281,9 @@ def describe_move(
                 b2 = after.copy(stack=False)
                 b2.push(o_move)
                 still = -probe.value(b2) >= o_value - THREAT_CP
+            # The engine line answers with that very move: it is not prevented, whatever the probe says.
+            if pv and len(pv) > 1 and pv[1] == before_pass.san(o_move):
+                still = True
             if not still:
                 # Moving a piece out of an attack is not prevention; only name real prophylaxis.
                 if o_move.to_square != move.from_square:

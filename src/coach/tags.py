@@ -45,6 +45,19 @@ def captured_value(board: chess.Board, move: chess.Move) -> int:
     return VALUES[victim.piece_type] if victim else 0
 
 
+def real_target(board: chess.Board, attacker: chess.Square, target: chess.Square) -> bool:
+    """An attack worth naming: the piece on `attacker` attacks `target` and that is a threat. True for the
+    king, a piece worth more than the attacker, or a piece nobody defends. A queen "attacking" a rook its
+    king defends threatens nothing, so it is not said."""
+    a, t = board.piece_at(attacker), board.piece_at(target)
+    if a is None or t is None or a.color == t.color:
+        return False
+    if t.piece_type == chess.KING:
+        return True
+    av = 100 if a.piece_type == chess.KING else VALUES[a.piece_type]
+    return VALUES[t.piece_type] > av or not board.is_attacked_by(t.color, target)
+
+
 def is_fork(board: chess.Board, move: chess.Move) -> bool:
     """After `move`, the moved piece attacks two or more worthwhile targets.
 

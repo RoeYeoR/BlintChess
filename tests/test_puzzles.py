@@ -22,8 +22,9 @@ def test_an_allowed_mistake_asks_for_the_opponents_punishment():
     assert p["fen"].split()[1] == "w"  # after the player's Nf6, the opponent moves
     assert p["answer"] == {"san": "Ng5", "from": "f3", "to": "g5", "promotion": None}
     assert p["prompt"] == "You played Nf6 here. Now you're the opponent: how do you punish it?"
-    # The hint is worked out from the answer on the board: Ng5 is quiet and hits only the f7 pawn.
-    assert p["hint"] == "Not a check and not a capture: look for a quiet knight move that attacks the pawn."
+    # The hint is worked out from the answer on the board: Ng5 is quiet, and the f7 pawn it hits is defended
+    # by the king, so it is not called an attack.
+    assert p["hint"] == "Not a check and not a capture: look for a quiet move with the knight."
     assert p["source"] == "From your game 2 days ago"
 
 

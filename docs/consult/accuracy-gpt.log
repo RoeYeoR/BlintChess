@@ -1,0 +1,142 @@
+2026-12-03T12:56:48.567041Z ERROR codex_models_manager::manager: failed to load models cache: EOF while parsing a value at line 1 column 0
+OpenAI Codex v0.166.0
+--------
+workdir: C:\Users\Roi\Desktop\ChessCoach_AI
+model: gpt-6-luna
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a23bfa-92b2-7d43-bba5-f30d09ee1159
+--------
+user
+You are a senior chess-software engineer and a strong chess player (2200+). Review a chess coaching web app's analysis text for ACCURACY. Do not change any files: answer in text only.
+
+The app (BlintChess, repo in the current folder) trains club players on positions from their own finished games. Accuracy of every sentence about the board is our main feature.
+
+How explanations are made today:
+- `src/coach/motifs.py` `describe_move()` names what a move does with python-chess + Stockfish (no language model): checks, captures, "attacks X and Y at once" (fork), attacks, pins, skewers, discovered attacks, defends, threatens (null-move probe), prevents (prophylaxis), zugzwang.
+- `src/coach/why.py` `explain()` follows Stockfish's best line up to 7 plies and reports the first "decisive" move of ours ("Then, after <line>, <san> <what it does>").
+- `src/coach/hints.py` builds hints; `src/coach/patterns.py`, `src/coach/tags.py`, `src/coach/lessons.py` classify patterns (fork/hanging/...).
+- `src/coach/explain.py` is an optional Claude path whose claims are checked by `src/coach/verify.py` against python-chess.
+
+The bug a user found. Position (White to move): 2r2rk1/p4p2/Pp2b1pp/2p4R/3pB3/1q4QP/5PP1/R5K1 w - - 0 30. Best move Qf4. Our text said:
+"Qf4: pins the pawn on f7 to the rook and threatens Qxh6. Then, after Qf4 gxh5, Qxh6 takes the pawn on h6, attacks the bishop on e6 and the rook on f8 at once, threatens Qh7# and stops the opponent's f5."
+"attacks the bishop on e6 and the rook on f8 at once" is misleading: the rook on f8 is defended by the king and the other rook, the bishop is defended by the f7 pawn, so a queen "attacking" them is no threat. The real point is Qh7# (the e4 bishop covers h7 once the g6 pawn left).
+
+Please answer, concretely and with file/function names:
+1. Every place in this code where a true-but-misleading or false statement can be produced (attacks of defended pieces, "pins" of pieces that are not really pinned or where the pin does not matter, "threatens" that is not really a threat, "defends", "prevents", "wins material" counts, line-following errors, perspective/side errors, en passant, promotions, checks...). Rank by how often a club player would see it.
+2. The precise rule you would use for "X attacks Y" to be worth saying (e.g. static exchange evaluation, attacker value < target value, undefended, king), for forks, and for pins (absolute vs relative, does the pinned piece matter). Give pseudo-code.
+3. When a move has several ideas, how to choose the ONE main idea to say first (e.g. a mate threat beats a material attack), and when to say nothing rather than something weak.
+4. Should we use a stronger LLM to write these explanations? Our view: the text should stay computed (python-chess + Stockfish) and an LLM may only phrase verified facts. Agree or disagree, and how would you guarantee zero false claims if an LLM is used (claim schema, verification, fallback)?
+5. A test strategy to catch these errors at scale (e.g. run over thousands of Lichess puzzle positions with known themes, property tests, a list of golden positions).
+Be direct and specific. Max ~1200 words.
+
+codex
+I’ll trace the analysis pipeline and inspect the relevant detectors and callers, then map their concrete failure modes to the requested accuracy rules and tests. I’ll keep the workspace read-only and report findings with file/function names.
+2026-12-03T12:56:54.342334Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: "Rejected(\"`\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'rg --files src/coach'` rejected: blocked by policy\")" }
+2026-12-03T12:57:01.657947Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: "Rejected(\"`\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command \\\"Get-ChildItem -Name src\\\\\\\\coach\\\"` rejected: blocked by policy\")" }
+codex
+I could not inspect the repository: both attempts to list `src/coach` were blocked by the workspace policy. So I can map risks to the files and functions you named, but I can’t verify every code path or line. The audit below is based on your description of the implementation.
+
+### 1. Likely sources of misleading or false claims, ranked by frequency
+
+1. **`src/coach/motifs.py` — `describe_move()`**. Highest risk: geometric detection gets phrased as strategic value. A piece can attack a defended target without winning anything; a fork can name two targets when neither is actually threatened. A “pin” may be relative, easily broken, or tactically irrelevant. “Defends” can mean only that a piece attacks a square, even when moving the defender loses material elsewhere. “Threatens” from a null-move probe can be a useful engine signal, but does not prove the opponent has no adequate reply. This is also where side-to-move and post-move-board mistakes can swap who attacks whom.
+
+2. **`src/coach/why.py` — `explain()`**. Following the engine’s best line and selecting the first “decisive” move risks attributing a later idea to the wrong move or side. A line may depend on a forced reply, a move may be omitted or misnumbered, and SAN may be generated from the wrong board state. “Stops the opponent’s f5” is too broad unless the move makes f5 illegal or demonstrably bad in the relevant line. “Wins material” needs a net material calculation at the end of the tactic, not a count of attacked pieces.
+
+3. **`src/coach/explain.py` and `src/coach/verify.py`**. If the optional Claude path can introduce claims that verification does not recognize, a sentence can pass despite being false. Verification must check each claim’s board state and side, not just whether named squares or pieces exist. Check, capture, promotion, and en passant descriptions must use the actual move and resulting board; en passant removes a pawn from a different square, and promotions change the moving piece’s value and attacks.
+
+4. **`src/coach/hints.py`**. Hints can inherit motif errors and make a weak candidate sound like the point of the move. Check whether hint text uses the same verified facts as the final explanation, and whether it names the correct player’s move.
+
+5. **`src/coach/patterns.py`, `src/coach/tags.py`, `src/coach/lessons.py`**. A classified “fork,” “hanging piece,” or similar tag can be false or overstated if based on attacked squares alone. Those labels may also leak into prose or select a lesson that teaches the wrong motif. Promotion tactics and en passant are especially easy to miss in pattern logic that assumes ordinary captures.
+
+The example’s “attacks the bishop and rook at once” is geometrically true but pedagogically misleading: the sentence implies a useful double attack. The decisive fact is the forced mating idea after `...gxh5`, with the bishop covering h7.
+
+### 2. Rules for attacks, forks, and pins
+
+Use “attacks” in a tactical explanation only when the move creates a credible threat to the target: the target is a king, can be won by a legal capture sequence, or the attack forces a concrete concession. Raw `board.attackers()` is a geometry test, not proof of a threat. SEE is a useful filter, but does not account for every mating or positional consequence.
+
+```text
+for each target attacked after move:
+    if target is king:
+        consider check / mating net
+    else:
+        result = SEE(capture target, legal recaptures, resulting position)
+        if target is undefended and capture wins material:
+            report "attacks [target]" or "wins [target]"
+        elif capture is defended:
+            report only if best continuation wins material,
+                 forces a concession, or creates a verified mating threat
+        else:
+            omit the target claim
+```
+
+For a **fork**, require at least two distinct targets attacked by the same piece after the move, then test each target as above. Say “fork” only if the opponent cannot save both without a concrete cost. A king check plus an attacked piece can qualify when the check forces a response and the piece is then won.
+
+For **pins**, distinguish absolute pins (moving the piece would expose its king, so the move is illegal) from relative pins (moving it exposes a more valuable piece or tactical loss). Name a pin only if the line is clear and the pinned piece has a meaningful legal move that is prevented, or the pin leads to a concrete gain. Otherwise say “the queen lines up with…” or omit it.
+
+### 3. Choose one main idea
+
+Rank candidate claims by verified consequence: forced mate/checking net; forced material win; saving a hanging piece or preventing a concrete threat; then positional pressure. Within a tier, prefer the shortest forced line with the largest engine-confirmed consequence. In the example, `Qh7#` outranks the attacks on defended pieces. If no candidate survives legality and consequence checks, say only what the move does concretely, or give no motif explanation.
+
+### 4. LLM
+
+I agree: keep facts computed. An LLM can phrase a verified set of claims, but should not invent board explanations. Give it structured claims—move, side, board ply, piece IDs/squares, claim type, and evidence line. Verify legality, SAN, captures, checks, promotion, pin status, SEE/material result, and every line transition against python-chess; use engine analysis for strategic claims. Render only validated claim IDs from templates, or fall back to a neutral sentence if any claim fails. This prevents unsupported claims from reaching the user; it cannot guarantee the prose is truthful if unrestricted free-form generation remains authoritative.
+
+### 5. Test strategy
+
+Build golden positions for defended double attacks, absolute and irrelevant relative pins, genuine and false forks, mate threats, en passant, all promotions, discovered checks, and both colors to move. Include the supplied FEN and assert the explanation prioritizes the mating idea, not “wins” on defended pieces. Add property tests: every SAN replays legally; every named piece exists on the stated ply; checks and captures match the board; line turns alternate; and each material claim matches a replayed sequence and net material change. Run these against thousands of Lichess puzzle positions with known themes, stratified by theme and side, and manually review sampled outputs plus every disagreement between motif detection and engine outcome. Track false-claim rates by claim type; a high aggregate score can hide a bad pin or threat detector.
+tokens used
+41,403
+I could not inspect the repository: both attempts to list `src/coach` were blocked by the workspace policy. So I can map risks to the files and functions you named, but I can’t verify every code path or line. The audit below is based on your description of the implementation.
+
+### 1. Likely sources of misleading or false claims, ranked by frequency
+
+1. **`src/coach/motifs.py` — `describe_move()`**. Highest risk: geometric detection gets phrased as strategic value. A piece can attack a defended target without winning anything; a fork can name two targets when neither is actually threatened. A “pin” may be relative, easily broken, or tactically irrelevant. “Defends” can mean only that a piece attacks a square, even when moving the defender loses material elsewhere. “Threatens” from a null-move probe can be a useful engine signal, but does not prove the opponent has no adequate reply. This is also where side-to-move and post-move-board mistakes can swap who attacks whom.
+
+2. **`src/coach/why.py` — `explain()`**. Following the engine’s best line and selecting the first “decisive” move risks attributing a later idea to the wrong move or side. A line may depend on a forced reply, a move may be omitted or misnumbered, and SAN may be generated from the wrong board state. “Stops the opponent’s f5” is too broad unless the move makes f5 illegal or demonstrably bad in the relevant line. “Wins material” needs a net material calculation at the end of the tactic, not a count of attacked pieces.
+
+3. **`src/coach/explain.py` and `src/coach/verify.py`**. If the optional Claude path can introduce claims that verification does not recognize, a sentence can pass despite being false. Verification must check each claim’s board state and side, not just whether named squares or pieces exist. Check, capture, promotion, and en passant descriptions must use the actual move and resulting board; en passant removes a pawn from a different square, and promotions change the moving piece’s value and attacks.
+
+4. **`src/coach/hints.py`**. Hints can inherit motif errors and make a weak candidate sound like the point of the move. Check whether hint text uses the same verified facts as the final explanation, and whether it names the correct player’s move.
+
+5. **`src/coach/patterns.py`, `src/coach/tags.py`, `src/coach/lessons.py`**. A classified “fork,” “hanging piece,” or similar tag can be false or overstated if based on attacked squares alone. Those labels may also leak into prose or select a lesson that teaches the wrong motif. Promotion tactics and en passant are especially easy to miss in pattern logic that assumes ordinary captures.
+
+The example’s “attacks the bishop and rook at once” is geometrically true but pedagogically misleading: the sentence implies a useful double attack. The decisive fact is the forced mating idea after `...gxh5`, with the bishop covering h7.
+
+### 2. Rules for attacks, forks, and pins
+
+Use “attacks” in a tactical explanation only when the move creates a credible threat to the target: the target is a king, can be won by a legal capture sequence, or the attack forces a concrete concession. Raw `board.attackers()` is a geometry test, not proof of a threat. SEE is a useful filter, but does not account for every mating or positional consequence.
+
+```text
+for each target attacked after move:
+    if target is king:
+        consider check / mating net
+    else:
+        result = SEE(capture target, legal recaptures, resulting position)
+        if target is undefended and capture wins material:
+            report "attacks [target]" or "wins [target]"
+        elif capture is defended:
+            report only if best continuation wins material,
+                 forces a concession, or creates a verified mating threat
+        else:
+            omit the target claim
+```
+
+For a **fork**, require at least two distinct targets attacked by the same piece after the move, then test each target as above. Say “fork” only if the opponent cannot save both without a concrete cost. A king check plus an attacked piece can qualify when the check forces a response and the piece is then won.
+
+For **pins**, distinguish absolute pins (moving the piece would expose its king, so the move is illegal) from relative pins (moving it exposes a more valuable piece or tactical loss). Name a pin only if the line is clear and the pinned piece has a meaningful legal move that is prevented, or the pin leads to a concrete gain. Otherwise say “the queen lines up with…” or omit it.
+
+### 3. Choose one main idea
+
+Rank candidate claims by verified consequence: forced mate/checking net; forced material win; saving a hanging piece or preventing a concrete threat; then positional pressure. Within a tier, prefer the shortest forced line with the largest engine-confirmed consequence. In the example, `Qh7#` outranks the attacks on defended pieces. If no candidate survives legality and consequence checks, say only what the move does concretely, or give no motif explanation.
+
+### 4. LLM
+
+I agree: keep facts computed. An LLM can phrase a verified set of claims, but should not invent board explanations. Give it structured claims—move, side, board ply, piece IDs/squares, claim type, and evidence line. Verify legality, SAN, captures, checks, promotion, pin status, SEE/material result, and every line transition against python-chess; use engine analysis for strategic claims. Render only validated claim IDs from templates, or fall back to a neutral sentence if any claim fails. This prevents unsupported claims from reaching the user; it cannot guarantee the prose is truthful if unrestricted free-form generation remains authoritative.
+
+### 5. Test strategy
+
+Build golden positions for defended double attacks, absolute and irrelevant relative pins, genuine and false forks, mate threats, en passant, all promotions, discovered checks, and both colors to move. Include the supplied FEN and assert the explanation prioritizes the mating idea, not “wins” on defended pieces. Add property tests: every SAN replays legally; every named piece exists on the stated ply; checks and captures match the board; line turns alternate; and each material claim matches a replayed sequence and net material change. Run these against thousands of Lichess puzzle positions with known themes, stratified by theme and side, and manually review sampled outputs plus every disagreement between motif detection and engine outcome. Track false-claim rates by claim type; a high aggregate score can hide a bad pin or threat detector.

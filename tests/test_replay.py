@@ -40,7 +40,8 @@ def test_a_fork_names_every_piece_it_hits_and_the_piece_just_moved():
     assert t["xray_title"] == "Nd5 תוקף 2 כלים"
     assert "המלכה" in t["xray"] and "הרץ" in t["xray"]
     assert "כולל המלכה שהרגע הזזת" in t["xray"]
-    assert t["hint"] == "חפש מסע של הפרש שתוקף שני כלים בבת אחת."
+    # Nd5 hits the queen and the bishop on e7, but the king defends the bishop: an attack on the queen, no fork
+    assert t["hint"] == "זה לא שח ולא לקיחה: חפש מסע שקט של הפרש שתוקף את המלכה."
 
 
 def test_xray_lists_the_other_captures_and_checks():
@@ -135,7 +136,7 @@ def test_the_replay_speaks_english_too():
     assert d["texts"]["xray_title"] == "Nd5 attacks 2 pieces"
     assert "your queen and bishop" in d["texts"]["xray"] and "including the queen you just moved" in d["texts"]["xray"]
     assert d["texts"]["headline"] == "The game was decided on move 5"
-    assert d["texts"]["hint"] == "Look for a knight move that attacks two pieces at once."
+    assert d["texts"]["hint"] == "Not a check and not a capture: look for a quiet knight move that attacks the queen."
 
 
 def test_every_language_has_every_sentence():

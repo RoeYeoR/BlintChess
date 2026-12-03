@@ -25,8 +25,8 @@ def _material(board: chess.Board, color: chess.Color) -> int:
     return sum(VALUES[p.piece_type] for p in board.piece_map().values() if p.color == color)
 
 
-def _decisive(board: chess.Board, move: chess.Move, motifs: list[str]) -> bool:
-    if STRONG & set(motifs):
+def _decisive(board: chess.Board, move: chess.Move, motifs: list[str], threat: str | None = None) -> bool:
+    if STRONG & set(motifs) or (threat or "").endswith("#"):  # a mate threat is the point of a line
         return True
     taken = board.piece_at(move.to_square)
     return bool(taken and VALUES[taken.piece_type] >= 3)
@@ -59,8 +59,8 @@ def explain(fen: str, san: str, probe: _Probe, L: i18n.Lang = i18n.DEFAULT) -> d
     for i, m in enumerate(line[1:], start=1):
         if b.turn == me:
             s = b.san(m)
-            step = describe_move(b, s, probe, lang=L)
-            if _decisive(b, m, step.motifs):
+            step = describe_move(b, s, probe, pv=sans[i:], lang=L)
+            if _decisive(b, m, step.motifs, step.threat):
                 later = L.t("why.later", line=" ".join(sans[:i]), san=s, rest=_rest(step.text, s))
                 break
         b.push(m)

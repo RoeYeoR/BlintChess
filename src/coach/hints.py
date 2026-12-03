@@ -11,17 +11,19 @@ from __future__ import annotations
 import chess
 
 from . import i18n
+from .tags import real_target
 
 VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 
 
 def attacked_by_move(board: chess.Board, move: chess.Move) -> list[int]:
-    """The opponent's pieces (not the king) the moved piece attacks from its new square, most valuable first."""
+    """The opponent's pieces (not the king) the moved piece really threatens from its new square, most valuable first."""
     mover = board.color_at(move.from_square)
     after = board.copy(stack=False)
     after.push(move)
     hit = [sq for sq in after.attacks(move.to_square)
-           if after.color_at(sq) == (not mover) and after.piece_type_at(sq) != chess.KING]
+           if after.color_at(sq) == (not mover) and after.piece_type_at(sq) != chess.KING
+           and real_target(after, move.to_square, sq)]  # a defended rook a queen "attacks" is no threat
     return sorted(hit, key=lambda sq: -VALUE[after.piece_type_at(sq)])
 
 

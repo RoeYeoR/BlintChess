@@ -57,6 +57,9 @@ class Lang:
         return ", ".join(items[:-1]) + self.and_glue + items[-1]
 
     def bits(self, items: list[str]) -> str:
+        # Hebrew bits after the first carry their own "and" (ו); the first one must not ("Qf4: ומאיים ..." is wrong).
+        if items and self.code == "he" and items[0].startswith("ו"):
+            items = [items[0][1:], *items[1:]]
         return self.join(items) if self.list_bits else ", ".join(items)
 
 
@@ -257,8 +260,6 @@ HE_STRINGS = {
     "r.win_chance": "סיכויי ניצחון:",
     "r.white": "לבן", "r.black": "שחור",
     "r.no_moments": "לא נמצאו טעויות קריטיות במשחק הזה.",
-    "r.game_link": "למשחק ב-chess.com",
-    "r.game_link_li": "למשחק ב-Lichess",
     "r.also.one": "אותה טעות עלתה לך גם במשחק אחד נוסף:",
     "r.also.many": "אותה טעות עלתה לך גם ב-{count} משחקים נוספים:",
     "r.also_vs": "נגד {name} · מסע {move}",
@@ -576,8 +577,6 @@ EN_STRINGS = {
     "r.win_chance": "Winning chances:",
     "r.white": "White", "r.black": "Black",
     "r.no_moments": "No critical mistakes in this game.",
-    "r.game_link": "Open the game on chess.com",
-    "r.game_link_li": "Open the game on Lichess",
     "r.also.one": "This mistake also cost you in 1 other game:",
     "r.also.many": "This mistake also cost you in {count} other games:",
     "r.also_vs": "vs {name} · move {move}",
