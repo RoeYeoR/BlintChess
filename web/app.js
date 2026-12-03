@@ -737,6 +737,38 @@ function boardHtml(p, arrow = null) {
   return cells + svg;
 }
 
+// ---------- the coach panel: one place beside the board (under it on a phone) for what to do now, how the
+// answer went and why, with the one main button at its foot. The steps at its top say where in the
+// exercise the player is. Feedback is never a verdict: right names what was found, not-yet shows the way.
+function fbCard({ tone = "", head = "", body = "", why = false, note = "" } = {}) {
+  return `<div class="fb ${tone}">${head ? `<b class="fb-head">${escapeHtml(head)}</b>` : ""}${body ? `<p class="fb-body">${escapeHtml(body)}</p>` : ""}${why
+    ? `<div class="fb-why"><span class="fb-why-t">${escapeHtml(t("why_title"))}</span><ol class="fb-why-l" aria-busy="true"><li class="skel"></li><li class="skel short"></li></ol></div>` : ""}${note ? `<p class="fb-note">${escapeHtml(note)}</p>` : ""}</div>`;
+}
+
+// The engine's reasons, one line each: what the move does now, then where its line pays off.
+function fillWhy(box, w) {
+  const ol = box?.querySelector(".fb-why-l");
+  if (!ol) return;
+  const items = [w?.now, w?.later].filter(Boolean);
+  if (!items.length) return ol.closest(".fb-why").remove();
+  ol.removeAttribute("aria-busy");
+  ol.innerHTML = items.map((x) => `<li>${escapeHtml(x)}</li>`).join("");
+}
+
+// `now` is the step being done; names.length when every step is done.
+function stepsHtml(names, now) {
+  return `<ol class="steps" aria-label="${escapeHtml(t("steps_label"))}">${names.map((n, i) => `<li class="${i < now ? "done" : i === now ? "now" : ""}"${i === now ? ' aria-current="step"' : ""}>${escapeHtml(t(n))}</li>`).join("")}</ol>`;
+}
+const PZ_STEPS = ["step_find", "step_learn"];
+
+// Enter presses the panel's main button (Next, Continue, Show me...), unless something else has the focus.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.("input, textarea, select, button, a, [contenteditable]")) return;
+  const btn = [...document.querySelectorAll(".panel .btn")].find((b) => b.offsetParent);
+  if (btn) { e.preventDefault(); btn.click(); }
+});
+
 function renderPuzzle() {
   const p = pz.list[pz.i];
   Object.assign(pz, { tries: 0, selected: null, solved: false });
@@ -744,12 +776,13 @@ function renderPuzzle() {
   $("puzzles").innerHTML = `
     ${pz.run ? "" : `<p class="muted">${pz.i ? `<button class="linkish back-step" type="button" data-pz="prev">← ${escapeHtml(t("step_back"))}</button> ` : ""}${escapeHtml(t("pz_intro", { due: d.due, total: d.total, learned: d.learned }))}</p>`}
     ${gameLine(p.game, "", `<span class="tools">${flipBtn()}</span>`) || `<p class="src"><span class="tools">${flipBtn()}</span></p>`}
-    <div class="pz-head"><span id="pzFace"></span><div class="bubble"><small>${Sg.svg(Sg.category(p.category))}${escapeHtml(p.name)}</small>${memoryLine(p, "puzzle")}<p>${escapeHtml(p.prompt)}</p></div></div>
+    <div class="pz-head"><span id="pzFace"></span><div class="bubble"><small>${Sg.svg(Sg.category(p.category))}${escapeHtml(p.name)}</small>${memoryLine(p, "puzzle")}<p class="pz-q">${escapeHtml(p.prompt)}</p></div></div>
     <div class="pz-board${flipCls()}" id="pzBoard">${boardHtml(p)}</div>
-    <div id="pzFb"></div>
-    <div class="row" id="pzRow"><button class="ghost" type="button" data-pz="hint">${escapeHtml(t("hint"))}</button>
-      <button class="ghost" type="button" data-pz="skip">${escapeHtml(t("pz_skip"))}</button>
-      ${pz.run ? "" : `<span class="muted">${pz.i + 1}/${pz.list.length}</span>`}</div>`;
+    <aside class="panel" id="pzPanel"><div id="pzSteps">${stepsHtml(PZ_STEPS, 0)}</div>
+      <div id="pzFb"><p class="fb-tip">${escapeHtml(t("pz_tip"))}</p></div>
+      <div class="row" id="pzRow"><button class="ghost" type="button" data-pz="hint">${escapeHtml(t("hint"))}</button>
+        <button class="ghost" type="button" data-pz="skip">${escapeHtml(t("pz_skip"))}</button>
+        ${pz.run ? "" : `<span class="muted">${pz.i + 1}/${pz.list.length}</span>`}</div></aside>`;
   $("pzFace").append(blint.set("thinking").el);
 }
 
@@ -784,7 +817,8 @@ async function attempt(from, to) {
   if (!right && pz.tries === 0) {
     pz.tries = 1;
     $("pzBoard").querySelector(`[data-sq="${to}"]`).classList.add("wrong");
-    $("pzFb").innerHTML = `<p class="pz-fb">${escapeHtml(t("not_this_one"))} ${escapeHtml(p.hint)}</p>`;
+    $("pzFb").innerHTML = fbCard({ tone: "learn", head: t("pz_try_again"), body: p.hint });
+    $("pzRow").querySelector("[data-pz=hint]")?.remove();  // the hint is already showing
     blint.set("gentle");
     return;
   }
@@ -801,19 +835,18 @@ async function attempt(from, to) {
     });
     schedule = await r.json();
   } catch { /* the answer still shows; only the schedule is lost */ }
-  $("pzFb").innerHTML = `<p class="pz-fb ${right ? "good gold" : ""}">${escapeHtml(right ? p.solved : t("pz_was", { san: p.answer.san }))}
-    <span id="pzWhy" class="muted">…</span>
-    ${schedule?.text ? `<br><span class="muted">${escapeHtml(schedule.text)}</span>` : ""}</p>`;
+  $("pzFb").innerHTML = fbCard({ tone: right ? "good gold" : "learn", head: right ? p.solved : t("pz_learn_head", { san: p.answer.san }),
+    body: right ? "" : t("pz_learn_body"), why: true, note: schedule?.text || "" });
+  $("pzSteps").innerHTML = stepsHtml(PZ_STEPS, 1);
+  const q = document.querySelector("#puzzles .pz-q");
+  if (q) q.textContent = t("pz_after");  // the question is answered: now say what to look at
   if (right) goldBurst($("pzFb").firstElementChild);
   // Why the answer works, a few moves into the engine's line.
   fetch(`${SERVER}/api/explain?fen=${encodeURIComponent(p.fen)}&san=${encodeURIComponent(p.answer.san)}&lang=${lang}`)
     .then((r) => (r.ok ? r.json() : null)).catch(() => null).then((w) => {
-      const el = $("pzWhy");
-      if (!el) return;
-      el.classList.remove("muted");
-      el.textContent = w ? ["", w.now, w.later].filter((x) => x !== undefined && x !== null).join(" ").trim() : "";
+      if (pz?.list[pz.i] === p) fillWhy($("pzFb"), w);
     });
-  $("pzRow").innerHTML = `<button class="btn" type="button" data-pz="next">${escapeHtml(t("next"))}</button>
+  $("pzRow").innerHTML = `<button class="btn" type="button" data-pz="next">${escapeHtml(t(pz.run ? "today_continue" : "next"))}</button>
     <span class="muted">${pz.i + 1}/${pz.list.length}</span>`;
   updatePuzzleBadge();
 }
@@ -857,7 +890,7 @@ $("puzzles").addEventListener("click", (e) => {
   if (sq) return onSquare(sq);
   const act = e.target.closest("[data-pz]")?.dataset.pz;
   const p = pz?.list[pz.i];
-  if (act === "hint" && p) { $("pzFb").innerHTML = `<p class="pz-fb">${escapeHtml(p.hint)}</p>`; blint.set("idle"); }
+  if (act === "hint" && p) { $("pzFb").innerHTML = fbCard({ tone: "info", head: t("hint"), body: p.hint }); e.target.closest("[data-pz]").remove(); blint.set("idle"); }
   if (act === "skip" || act === "next") nextPuzzle();
   if (act === "more") loadPuzzles();
   if (act === "prev" && pz.i > 0) { pz.i -= 1; renderPuzzle(); }
@@ -966,6 +999,24 @@ function flashBoard(dr, { fen = dr.fen, kernel = false, ring = [], covered = [],
   return `${cells}<svg viewBox="0 0 8 8"><defs>${marks}</defs>${lines}</svg>`;
 }
 
+// The drill's steps: see the danger, the opponent's move, hold the position, the same idea somewhere new.
+function paintFlSteps() {
+  const el = $("flSteps");
+  if (!el || !fl?.drills?.[fl.i]) return;
+  const dr = fl.drills[fl.i];
+  const names = ["step_see"];
+  if (!dr.safe) {
+    if (dr.punish?.length) names.push("step_threat");
+    if (dr.defend && dr.before && dr.played) names.push("step_defend");
+    if (dr.transfer) names.push("step_transfer");
+  }
+  const at = { spot: 0, threat: 1, shape: names.indexOf("step_threat") + 1 || 1, defend: names.indexOf("step_defend"),
+    transfer: names.indexOf("step_transfer"), done: names.length }[fl.stage] ?? 0;
+  const html = names.length > 1 ? stepsHtml(names, at) : "";
+  if (el.dataset.k !== html) { el.dataset.k = html; el.innerHTML = html; }
+}
+new MutationObserver(paintFlSteps).observe($("flash"), { childList: true, subtree: true });
+
 const flBtn = (act, key, cls = "btn") => `<button class="${cls}" type="button" data-fl="${act}">${escapeHtml(t(key))}</button>`;
 const flNext = () => (fl.run ? flBtn("run-next", "today_continue") : fl.i === fl.drills.length - 1 ? flBtn("finish", "flash_finish") : flBtn("next", "flash_next"));
 const asMove = (m) => ({ from: m.slice(0, 2), to: m.slice(2, 4) });
@@ -980,7 +1031,8 @@ function renderDrill() {
     ${gameLine(dr.game, "", tools) || `<p class="src">${tools}</p>`}${memoryLine(dr, "drill")}
     <p class="fl-q" id="flQ">${escapeHtml(t(turn === "white" ? "flash_q_white" : "flash_q_black"))}</p>
     <div class="pz-board fl-board${flipCls()}" id="flBoard">${flashBoard(dr)}</div>
-    <div id="flFb"><div class="row">${flBtn("safe", "flash_safe", "ghost")}${flBtn("unsure", "flash_unsure", "ghost")}</div></div>`;
+    <aside class="panel" id="flPanel"><div id="flSteps"></div>
+      <div id="flFb"><div class="row">${flBtn("safe", "flash_safe", "ghost")}${flBtn("unsure", "flash_unsure", "ghost")}</div></div></aside>`;
   Object.assign(fl, { answered: false, stage: "spot", sel: null, cur: null, posted: false, t0: performance.now() });
   clearTimeout(fl.timer);
   if (showMs) fl.timer = setTimeout(() => $("flBoard")?.classList.add("gone"), showMs);
