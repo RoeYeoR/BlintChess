@@ -127,7 +127,7 @@ Optional settings in `.env`:
 | `COACH_LLM=1` | Turn on the LLM explanations. |
 | `BLINT_LLM_DAILY_TOKENS`, `BLINT_LLM_MONTHLY_TOKENS` | The LLM token budgets. |
 
-Tests: `.venv/Scripts/python -m pytest` (271 tests).
+Tests: `.venv/Scripts/python -m pytest` (277 tests).
 
 ## Deep dive
 

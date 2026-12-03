@@ -39,6 +39,7 @@ from . import lichess
 from . import limits
 from . import mailer
 from . import mastery
+from . import weekplan
 from . import usage
 from .enginecache import EngineCache, engine_id
 from . import profile as profiles
@@ -797,8 +798,33 @@ def today_items(puzzles: list[dict], drills: list[dict], most: int = _TODAY_MOST
     return items
 
 
+def _week(username: str, account: str | None, book: FlashBook, records: list[dict], L: i18n.Lang, tz: int,
+          coach: dict | None) -> dict | None:
+    """This week's pattern (weekplan.py), kept for the whole week, with its goal and how the week goes."""
+    now = time.time()
+    rows = atlas(book, records, L)
+    levels = _levels(username, account, book, L)
+    start = weekplan.week_start(now, tz, sunday=L.code == "he")
+    stored = book.db.get(book.own, "plan", None, {}) or {}
+    entry, new = weekplan.current(stored, rows, levels, start, forced=coach["pattern"] if coach else None)
+    if not entry:
+        return None
+    if new:
+        book.db.put(book.own, "plan", weekplan.save(stored, entry))
+    pattern = entry["pattern"]
+    answers, schedule = book.answers(), PuzzleBook(REVIEWS_DIR, username, account).schedule()
+    evs = mastery.events(answers, schedule, book.analyses()).get(pattern, [])
+    times = [a["at"] for a in answers if a.get("at")] + [t for e in schedule.values() for t, _ in e.get("log", [])]
+    level = levels.get(pattern) or mastery.describe(mastery.level([]), L)
+    row = next((r for r in rows if r["pattern"] == pattern), None)
+    week = weekplan.progress(entry, level, evs, times, start, now)
+    return {"pattern": pattern, "name": row["name"] if row else (coach or {}).get("name", pattern),
+            "example": row["example"] if row else None, "by": "coach" if coach else "plan",
+            **week, "goal_name": L.t(f"mastery.{week['goal']}") if week["goal"] else None}
+
+
 @app.get("/api/today/{username}")
-def get_today(username: str, lang: str = "he", account: str = Depends(me)) -> dict:
+def get_today(username: str, lang: str = "he", tz: int = 0, account: str = Depends(me)) -> dict:
     """The home: today's session (due puzzles and flash positions in one sequence), the one thing to
     focus on, and the latest moment from the player's games. New games keep being analysed meanwhile."""
     if not _USERNAME_RE.match(username):
@@ -814,17 +840,26 @@ def get_today(username: str, lang: str = "he", account: str = Depends(me)) -> di
     drills = book.drills(records, L, n=8, due_only=True)  # due and new ones, with a safe position or two among them
     coach = _coach_focus(account, key, book, records, L)
     items = today_items(due["puzzles"], drills)
-    if coach:  # the coach's pattern opens the session (as flash positions); the usual mix fills the rest
-        mine = book.drills(records, L, n=3, pattern=coach["pattern"])
+    week = _week(username, account, book, records, L, max(-900, min(tz, 900)), coach)
+    if week:  # the week's pattern gets three places (as flash positions); the usual mix fills the rest
+        mine = book.drills(records, L, n=3, pattern=week["pattern"])
         ids = {m["id"] for m in mine}
         rest = today_items([p for p in due["puzzles"] if p["id"] not in ids], [d for d in drills if d["id"] not in ids])
-        items = ([{**m, "kind": "drill", "why": "coach"} for m in mine] + rest)[:_TODAY_MOST]
+        mine = [{**m, "kind": "drill", "why": "coach" if coach else "week"} for m in mine]
+        if coach:  # the coach's pattern opens the session
+            items = (mine + rest)[:_TODAY_MOST]
+        else:  # spread through the session: first, fourth and seventh
+            items = rest[:_TODAY_MOST - len(mine)]
+            for i, m in enumerate(mine):
+                items.insert(min(i * 3, len(items)), m)
     built = profiles.build(records, L)
     job = {k: v for k, v in (_profile_jobs.get(key) or {}).items() if k != "tried"} or None
     return {
         "items": items,
         # the plan in two numbers: positions coming back, and new ones from the games
-        "plan": {"due": sum(1 for x in items if x.get("why") == "due"), "new": sum(1 for x in items if x.get("why") != "due")},
+        "plan": {"due": sum(1 for x in items if x.get("why") == "due"), "new": sum(1 for x in items if x.get("why") == "new"),
+                 "focus": sum(1 for x in items if x.get("why") in ("week", "coach"))},
+        "week": week,
         "focus": built["focus"],
         "spot": (built["blind_spots"] or [None])[0],
         "moment": gamelist.spotlight(records, L, time.time()),

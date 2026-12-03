@@ -430,7 +430,7 @@ async function loadToday() {
   const box = $("today");
   let d;
   try {
-    d = await (await fetch(`${SERVER}/api/today/${encodeURIComponent(username)}?lang=${lang}`)).json();
+    d = await (await fetch(`${SERVER}/api/today/${encodeURIComponent(username)}?lang=${lang}&tz=${new Date().getTimezoneOffset()}`)).json();
   } catch {
     box.innerHTML = `<div class="card"><p class="error">${escapeHtml(t("server_down_title"))}</p><code>.venv/Scripts/python -m coach.server</code></div>`;
     return;
@@ -454,7 +454,8 @@ async function loadToday() {
       <button class="btn today-go" type="button" data-today="start">${escapeHtml(t(doneToday ? "today_more" : "today_start"))}</button>`;
   }
   const s = d.spot;
-  const focus = s ? `<section class="card today-focus"><span class="eyebrow">${escapeHtml(t("today_focus"))}</span>
+  // the week's pattern takes the focus card's place (a coach's pattern has the coach's own card)
+  const focus = d.week && d.week.by !== "coach" ? weekCard(d.week) : s ? `<section class="card today-focus"><span class="eyebrow">${escapeHtml(t("today_focus"))}</span>
       <b>${Sg.svg(Sg.category(s.category))}${escapeHtml(s.name)}</b>
       <p class="muted">${escapeHtml(t("in_games", { n: s.games, g: d.window || d.games }))}</p>
       <a class="today-link" href="#/progress">${escapeHtml(t("today_focus_more"))} →</a></section>` : "";
@@ -478,18 +479,37 @@ async function loadToday() {
 function planText(plan, n) {
   const m = Math.max(1, Math.round(n * 0.7));
   if (!plan) return t("today_sub", { n, m });
-  return [plan.due ? t("today_plan_due", { n: plan.due }) : "", plan.new ? t("today_plan_new", { n: plan.new }) : "", t("today_min", { m })]
+  return [plan.focus ? t("today_plan_focus", { n: plan.focus }) : "", plan.due ? t("today_plan_due", { n: plan.due }) : "",
+    plan.new ? t("today_plan_new", { n: plan.new }) : "", t("today_min", { m })]
     .filter(Boolean).join(" · ");
 }
 
 // Why this position is in today's session, beside the steps.
-const whyChip = (it) => (it?.why && ["due", "new", "coach"].includes(it.why) ? `<span class="why-chip ${it.why}">${escapeHtml(t(`why_${it.why}`))}</span>` : "");
+const whyChip = (it) => (it?.why && ["due", "new", "coach", "week"].includes(it.why) ? `<span class="why-chip ${it.why}">${escapeHtml(t(`why_${it.why}`))}</span>` : "");
 
 // A pattern's level after an answer: a level reached is said out loud; otherwise where it stands and what's next.
 function masteryHtml(m) {
   if (!m?.pattern_name) return "";
   if (m.up) return `<p class="fb-level up"><span class="lvl ${m.level}">${escapeHtml(m.name)}</span>${escapeHtml(t("level_up", { pattern: m.pattern_name, level: m.name }))}</p>`;
   return `<p class="fb-level"><span class="lvl ${m.level}">${escapeHtml(m.name)}</span>${escapeHtml(m.pattern_name)}${m.next ? ` · <span class="muted">${escapeHtml(m.next)}</span>` : ""}</p>`;
+}
+
+// The week's pattern: its level, the week's goal, the days trained and how this week's answers went.
+function weekCard(w) {
+  const lv = w.level || {};
+  const goal = !w.goal ? t("week_sharp") : w.reached ? t("week_reached", { level: w.goal_name }) : t("week_goal", { level: w.goal_name });
+  // the week's days, Sunday first in Hebrew and Monday first otherwise (the server counts the same way)
+  const first = new Date(Date.UTC(2026, 10, lang === "he" ? 29 : 30));
+  const names = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(lang, { weekday: "narrow", timeZone: "UTC" })
+    .format(new Date(first.getTime() + i * 86400000)));
+  const days = names.map((n, i) => `<i class="${w.days?.[i] ? "on" : ""}${i === w.today ? " now" : ""}">${escapeHtml(n)}</i>`).join("");
+  return `<section class="card week-card${w.reached ? " reached" : ""}">${w.example ? `<div class="wk-thumb">${kernelThumb(w.example)}</div>` : ""}
+    <div class="wk-body"><span class="eyebrow">${escapeHtml(t("week_title"))}</span>
+      <b>${escapeHtml(w.name)} <span class="lvl ${lv.level || "new"}">${escapeHtml(lv.name || "")}</span></b>
+      <p class="wk-goal">${escapeHtml(goal)}</p>
+      ${!w.reached && lv.next && lv.level !== "new" ? `<p class="muted wk-next">${escapeHtml(lv.next)}</p>` : ""}
+      <div class="wk-days" role="img" aria-label="${escapeHtml(t("week_days"))}">${days}</div>
+      <p class="muted">${escapeHtml(w.n ? t("week_progress", { right: w.right, n: w.n }) : t("week_start"))}</p></div></section>`;
 }
 
 function paintRunBar() {
