@@ -456,7 +456,6 @@ def render(review: dict, L: i18n.Lang = i18n.DEFAULT, also: dict[int, dict] | No
                    f'<button class="nav" type="button" data-go="next" aria-label="{L.t("r.next")}">›</button></nav>')
     if not moments:
         moments = f'<p class="card empty">{L.t("r.no_moments")}</p>'
-    link = f'<a href="{html.escape(review["game_url"])}" target="_blank" rel="noopener">{L.t("r.game_link_li" if "lichess.org" in review["game_url"] else "r.game_link")}</a>' if review.get("game_url") else ""
     players = {"white": html.escape(review["white"]), "black": html.escape(review["black"])}
     return (
         f'<!doctype html><html lang="{L.code}" dir="{"rtl" if L.rtl else "ltr"}"><head><meta charset="utf-8">'
@@ -468,7 +467,7 @@ def render(review: dict, L: i18n.Lang = i18n.DEFAULT, also: dict[int, dict] | No
         f'<header><div class="eyebrow">{L.t("r.crumb")}</div>'
         f'<h1>{L.t("r.h1", result=html.escape(review["result"]), **players)}</h1>'
         f'<p class="meta">{L.t("r.you_played", color=you)} · {html.escape(review.get("time_class") or "")} '
-        f'{html.escape(review.get("time_control") or "")} · {link}</p>{_stats_html(review, L)}</header>'
+        f'{html.escape(review.get("time_control") or "")}</p>{_stats_html(review, L)}</header>'
         f'{eval_chart(review["win_probs"], review["moments"], L)}{stepper}{moments}</div>{_STEPS_JS}{_TRY_JS}</body></html>'
     )
 

@@ -98,6 +98,19 @@ async def _https(request: Request, call_next):
     return await call_next(request)
 
 
+_ASSET = re.compile(r"^/(?:[\w-]+\.(?:js|css|html)|)$")
+
+
+@app.middleware("http")
+async def _fresh_app(request: Request, call_next):
+    """The app's own pages, scripts and styles are checked with the server on every load (a quick 304 when
+    unchanged), so an update reaches every browser at once instead of after its cache guesses it stale."""
+    response = await call_next(request)
+    if request.method in ("GET", "HEAD") and _ASSET.match(request.url.path) and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.middleware("http")
 async def _limit(request: Request, call_next):
     kind = limits.kind_of(request.method, request.url.path)

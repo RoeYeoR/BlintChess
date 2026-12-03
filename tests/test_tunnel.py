@@ -38,3 +38,20 @@ def test_without_a_mail_server_a_visitor_is_not_offered_email_and_no_link_is_mad
     assert c.get("/api/me").json()["email_ok"] is True  # this computer: the link comes back on screen
     r = c.post("/api/auth/email", json={"email": "a@b.co"}, headers=VISITOR)
     assert r.status_code == 503 and "sign-in link" not in capsys.readouterr().out
+
+
+def test_the_apps_files_are_revalidated_so_updates_arrive_at_once():
+    from fastapi.testclient import TestClient
+    from coach import server
+    c = TestClient(server.app)
+    for path in ("/", "/app.js", "/app.css"):
+        assert c.get(path).headers.get("cache-control") == "no-cache", path
+    assert "no-cache" not in c.get("/pieces/wK.png").headers.get("cache-control", "")  # pictures may stay cached
+
+
+def test_a_game_review_has_no_link_out_to_chess_com_or_lichess():
+    """The player stays in BlintChess: the review page never sends them to the game on another site."""
+    import inspect
+    from coach import i18n, report
+    assert "game_url" not in inspect.getsource(report)
+    assert "r.game_link" not in i18n.EN.strings and "r.game_link" not in i18n.HE.strings
