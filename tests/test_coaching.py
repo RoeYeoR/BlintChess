@@ -2,6 +2,7 @@
 a pattern to work on, which comes first in the student's Today."""
 
 import pytest
+from conftest import use_link
 from fastapi.testclient import TestClient
 
 from coach import coaching, server
@@ -39,7 +40,7 @@ def student_games(tmp_path, monkeypatch):
 def signed_in(email):
     c = TestClient(server.app)
     link = c.post("/api/auth/email", json={"email": email}).json()["dev_link"]
-    c.get(link.replace("http://testserver", ""), follow_redirects=False)
+    use_link(c, link)
     return c
 
 
@@ -140,6 +141,6 @@ def test_a_student_who_signs_in_later_keeps_their_coach(student_games):
     kid = TestClient(server.app)  # anonymous on this one, joins here
     kid.post(f"/api/join/{code}", json={"username": "kid"})
     link = kid.post("/api/auth/email", json={"email": "kid@example.com"}).json()["dev_link"]
-    kid.get(link.replace("http://testserver", ""), follow_redirects=False)
+    use_link(kid, link)
     assert [c["name"] for c in kid.get("/api/me").json()["coaches"]] == ["Coach Dana"]
     assert len(coach.get("/api/coach").json()["students"]) == 1

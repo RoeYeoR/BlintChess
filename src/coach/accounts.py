@@ -27,10 +27,16 @@ from . import coaching
 
 SESSION_DAYS = 180
 LINK_MINUTES = 30
+LINKS_PER_EMAIL = 3  # sign-in emails to one address per LINK_WINDOW minutes, so nobody can flood an inbox
+LINK_WINDOW = 15
 CLAIM_DAYS = 7
 PERSONAL = ("flash", "puzzles", "gear", "missions")  # a person's own training documents
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[A-Za-z]{2,24}$")
 _DAY = 86400.0
+
+
+class TooMany(Exception):
+    """Too many sign-in emails to one address lately."""
 
 
 def _hash(token: str) -> str:
@@ -107,10 +113,20 @@ def start_login(db: dbs.Database, email: str, account: str, now: float | None = 
     if not EMAIL_RE.match(email):
         raise ValueError("invalid email")
     token, t = secrets.token_urlsafe(32), _now(now)
+    recent = db.one("SELECT COUNT(*) AS n FROM login_links WHERE email=? AND purpose='login' AND created_at>?",
+                    (email, t - LINK_WINDOW * 60))["n"]
+    if recent >= LINKS_PER_EMAIL:
+        raise TooMany(f"at most {LINKS_PER_EMAIL} sign-in emails per {LINK_WINDOW} minutes to one address")
     with db.tx() as c:
         c.execute("INSERT INTO login_links VALUES (?,?,?,?,?,?,NULL)",
                   (_hash(token), email, account, "login", t, t + LINK_MINUTES * 60))
     return token
+
+
+def login_link_ok(db: dbs.Database, token: str, now: float | None = None) -> bool:
+    """Whether a sign-in link still works, without using it (the page that asks to confirm)."""
+    row = db.one("SELECT used_at, expires_at, purpose FROM login_links WHERE token_hash=?", (_hash(token),))
+    return bool(row and row["used_at"] is None and row["expires_at"] >= _now(now) and row["purpose"] == "login")
 
 
 def finish_login(db: dbs.Database, token: str, current: str | None, now: float | None = None) -> str:

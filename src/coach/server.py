@@ -9,12 +9,14 @@ simply "not found", so the coach cannot be used during play.
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import parse_qs
 
 import anthropic
 import chess
@@ -1035,13 +1037,47 @@ def sign_in_email(req: EmailIn, request: Request, account: str = Depends(me)) ->
         token = accounts.start_login(_db(), req.email, account)
     except ValueError:
         raise HTTPException(400, "invalid email") from None
-    link = f"{str(request.base_url).rstrip('/')}/auth/verify?token={token}"
-    sent = mailer.send_login(req.email.strip().lower(), link)
+    except accounts.TooMany:
+        raise HTTPException(429, "too_many_emails: try again in a few minutes") from None
+    # the address the link points to: fixed for the public site, so a request cannot choose it
+    base = os.environ.get("BLINT_PUBLIC_URL") or str(request.base_url)
+    link = f"{base.rstrip('/')}/auth/verify?token={token}"
+    try:
+        sent = mailer.send_login(req.email.strip().lower(), link)
+    except mailer.MailError:
+        raise HTTPException(502, "mail_failed: the email could not be sent") from None
     return {"sent": sent, **({"dev_link": link} if not sent and _local(request) else {})}
 
 
-@app.get("/auth/verify")
-def verify_sign_in(token: str, request: Request) -> Response:
+_CONFIRM_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in to BlintChess</title>
+<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0D1424;color:#F3F4F6;
+font:15px/1.5 Inter,"Segoe UI",Arial,sans-serif}}main{{max-width:380px;margin:16px;background:#141F34;
+border:1px solid #26344F;border-radius:14px;padding:28px;text-align:center}}h1{{font-size:22px;margin:0 0 8px}}
+p{{color:#C9CED7;margin:0 0 20px}}button,a.b{{font:700 15px/1 inherit;background:#FFAC42;color:#0D1424;border:0;
+border-radius:10px;padding:13px 24px;cursor:pointer;text-decoration:none;display:inline-block}}</style></head>
+<body><main><img src="/icons/logo.png" alt="" width="56" height="56">{body}</main></body></html>"""
+
+
+@app.get("/auth/verify", response_class=HTMLResponse)
+def verify_page(token: str = "") -> str:
+    """The link in the email opens this page, which does not use the link: mail scanners open every link in
+    an email, and would use up a one-time link before its owner taps it. The button signs in."""
+    if not accounts.login_link_ok(_db(), token[:200]):
+        return _CONFIRM_PAGE.format(body='<h1>This link no longer works</h1><p>Sign-in links work once, for 30 minutes.'
+                                         ' Ask for a new one in Settings.</p><a class="b" href="/#/today">Open BlintChess</a>')
+    return _CONFIRM_PAGE.format(body=f'''<h1>Sign in to BlintChess</h1><p>Tap to finish signing in on this device.</p>
+<form method="post" action="/auth/verify"><input type="hidden" name="token" value="{html.escape(token, quote=True)}">
+<button type="submit">Sign in</button></form>''')
+
+
+@app.post("/auth/verify")
+async def verify_sign_in(request: Request) -> Response:
+    """The button on that page: use the link and sign in (only from our own page)."""
+    origin = request.headers.get("origin")
+    if origin and origin.split("://")[-1] != request.headers.get("host"):
+        raise HTTPException(403, "sign in from BlintChess's own page")
+    token = (parse_qs((await request.body()).decode("utf-8", "replace")).get("token") or [""])[0][:200]
     current = accounts.session_account(_db(), request.cookies.get(SESSION_COOKIE))
     try:
         account = accounts.finish_login(_db(), token, current)

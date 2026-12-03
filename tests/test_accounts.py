@@ -1,3 +1,4 @@
+from conftest import use_link
 import json
 
 import pytest
@@ -57,14 +58,14 @@ def test_signing_in_by_email_keeps_what_was_trained_and_follows_to_another_devic
     laptop = TestClient(server.app)
     answer(laptop, True)
     link = laptop.post("/api/auth/email", json={"email": "Player@Example.com"}).json()["dev_link"]
-    r = laptop.get(link.replace("http://testserver", ""), follow_redirects=False)
+    r = use_link(laptop, link)
     assert r.status_code == 303 and "signin=ok" in r.headers["location"]
     assert laptop.get("/api/me").json() == {**laptop.get("/api/me").json(), "signed_in": True, "email": "player@example.com"}
     # another device: anonymous, trains a little, then signs in with the same email
     phone = TestClient(server.app)
     answer(phone, False)
     link2 = phone.post("/api/auth/email", json={"email": "player@example.com"}).json()["dev_link"]
-    phone.get(link2.replace("http://testserver", ""), follow_redirects=False)
+    use_link(phone, link2)
     me = phone.get("/api/me").json()
     assert me["email"] == "player@example.com"
     flash = phone.get("/api/flash/roey").json()["score"]
@@ -76,8 +77,8 @@ def test_signing_in_by_email_keeps_what_was_trained_and_follows_to_another_devic
 def test_a_sign_in_link_works_once(root):
     c = TestClient(server.app)
     link = c.post("/api/auth/email", json={"email": "a@b.co"}).json()["dev_link"].replace("http://testserver", "")
-    c.get(link, follow_redirects=False)
-    assert "expired" in c.get(link, follow_redirects=False).headers["location"]
+    use_link(c, link)
+    assert "expired" in use_link(c, link).headers["location"]
 
 
 def test_a_bad_email_is_refused(root):

@@ -1,3 +1,4 @@
+from conftest import use_link
 """Signing in with Lichess: PKCE, one-use state bound to the browser, and an account per Lichess player."""
 
 import base64
@@ -115,7 +116,7 @@ def test_an_email_account_that_signs_in_with_lichess_keeps_both(site, monkeypatc
     monkeypatch.delenv("BLINT_SMTP_HOST", raising=False)
     c = TestClient(server.app)
     link = c.post("/api/auth/email", json={"email": "player@example.com"}).json()["dev_link"]
-    c.get(link.replace("http://testserver", ""), follow_redirects=False)
+    use_link(c, link)
     sign_in(c, site)
     me = c.get("/api/me").json()
     assert me["email"] == "player@example.com" and me["lichess"] == "drnykterstein"

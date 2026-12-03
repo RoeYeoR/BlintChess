@@ -1655,7 +1655,10 @@ $("account").addEventListener("click", async (e) => {
   if (act === "send") {
     const email = $("accEmail").value.trim();
     const r = await fetch(`${SERVER}/api/auth/email`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
-    if (!r.ok) return renderAccount(`<p class="error">${escapeHtml(t("acc_bad_email"))}</p>`);
+    if (!r.ok) {
+      const key = { 429: "acc_too_many", 502: "acc_mail_failed", 503: "acc_mail_off" }[r.status] || "acc_bad_email";
+      return renderAccount(`<p class="error">${escapeHtml(t(key))}</p>`);
+    }
     const d = await r.json();
     const dev = d.dev_link ? `<p class="acc-dev">${escapeHtml(t("acc_dev"))} <a href="${escapeHtml(d.dev_link)}">${escapeHtml(t("acc_dev_open"))}</a></p>` : "";
     return renderAccount(`<p class="good">${escapeHtml(t(d.sent ? "acc_sent" : "acc_not_sent", { email }))}</p>${dev}`);
