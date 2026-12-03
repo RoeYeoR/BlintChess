@@ -94,7 +94,7 @@ def game_ref(rec: dict, ply: int) -> dict:
     """Which game a position comes from, for the line above every board: so a drill is never an
     anonymous position but a moment of the player's own game, against someone, on some day."""
     return {"game_id": rec.get("game_id"), "ply": ply, "opponent": rec.get("opponent"), "move": move_label(ply),
-            "outcome": rec.get("outcome"), "end_time": rec.get("end_time"), "time_class": rec.get("time_class")}
+            "outcome": rec.get("outcome"), "color": rec.get("color"), "end_time": rec.get("end_time"), "time_class": rec.get("time_class")}
 
 
 def recurring(records: list[dict], game_id: str) -> dict[int, dict]:

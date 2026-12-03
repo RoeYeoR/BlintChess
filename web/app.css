@@ -994,3 +994,13 @@ header { flex-shrink: 0; }
 .sk-all ul { margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .sk-all li.unseen { opacity: .55; }
 .why-chip.weak { color: #F5A99A; border-color: rgba(240, 120, 100, .45); background: rgba(240, 120, 100, .08); }
+
+/* ---------- the crepe frame: the training board lies in a smooth blintz frame, a spiral roll in each corner ----------
+   The frame (icons/crepe-frame.webp, from the logo's crepe) is drawn behind the squares and reaches past them on every
+   side. The board keeps the box the layout gives it and is drawn at .78 of it, so board and frame together fill that box;
+   the squares, the arrows and dragging all scale with it. It replaces the navy raised border. */
+#flash > .pz-board, #puzzles > .pz-board { scale: .78; overflow: visible; isolation: isolate; border: 0; border-radius: 0; outline: 0;
+  background: none; box-shadow: 0 0 0 2px #9A5410, 0 2px 8px rgba(0, 0, 0, .45); }
+#flash > .pz-board::before, #puzzles > .pz-board::before { content: ""; position: absolute; inset: -13%; z-index: -1; pointer-events: none;
+  background: url("icons/crepe-frame.webp") center / 100% 100% no-repeat; filter: drop-shadow(0 8px 14px rgba(0, 0, 0, .5)); }
+#flash > .pz-board.flipped::before, #puzzles > .pz-board.flipped::before { transform: rotate(180deg); }  /* the light stays top left */

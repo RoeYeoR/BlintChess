@@ -248,7 +248,10 @@ function gameLine(g, extra = "", tools = "") {
   const move = String(g.move || "").replace(/\.+$/, "");
   const who = g.opponent ? `<b class="rival">${escapeHtml(g.opponent)}</b>` : `<span>${escapeHtml(t("src_yours"))}</span>`;
   const open = g.ply != null ? `<a class="src-open" href="#/game/${g.game_id}/${g.ply}" target="_blank" rel="noopener" hidden>${escapeHtml(t("src_open"))} →</a>` : "";
-  return `<p class="src"><span class="sp who">${g.outcome ? tile(`res-${g.outcome}`, t(`gm_${g.outcome}`), "xs") : ""}${who}</span>
+  // which pieces the player had in that game: not obvious from a board shown from their side
+  const side = g.color === "white" || g.color === "black"
+    ? `<span class="sp side ${g.color}">${tile(g.color, t(`src_${g.color}`), "xs")}<b>${escapeHtml(t(`src_${g.color}_short`))}</b></span>` : "";
+  return `<p class="src">${side}<span class="sp who">${g.outcome ? tile(`res-${g.outcome}`, t(`gm_${g.outcome}`), "xs") : ""}${who}</span>
     <span class="sp when">${escapeHtml(relTime(g.end_time))}</span>
     ${move ? `<span class="sp mv" title="${escapeHtml(t("src_move", { move }))}">${Sg.svg("pawn")}<b class="num">${escapeHtml(move)}</b></span>` : ""}
     ${extra ? `<span class="sp">${escapeHtml(extra)}</span>` : ""}${tools}${open}</p>`;

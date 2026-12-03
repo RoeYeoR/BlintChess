@@ -132,8 +132,8 @@ def test_the_game_after_the_briefing_says_whether_the_mission_held():
 def test_move_label_and_game_ref_name_the_moment():
     from coach.profile import game_ref, move_label
     assert move_label(23) == "12." and move_label(24) == "12..." and move_label(1) == "1."
-    ref = game_ref({"game_id": "123456", "opponent": "opp", "outcome": "loss", "end_time": 5, "time_class": "blitz"}, 24)
-    assert ref == {"game_id": "123456", "ply": 24, "opponent": "opp", "move": "12...", "outcome": "loss", "end_time": 5, "time_class": "blitz"}
+    ref = game_ref({"game_id": "123456", "opponent": "opp", "outcome": "loss", "color": "black", "end_time": 5, "time_class": "blitz"}, 24)
+    assert ref == {"game_id": "123456", "ply": 24, "opponent": "opp", "move": "12...", "outcome": "loss", "color": "black", "end_time": 5, "time_class": "blitz"}
 
 
 def test_recurring_links_the_same_mistake_across_games():
