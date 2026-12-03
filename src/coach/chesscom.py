@@ -41,7 +41,11 @@ class ChessComClient:
         return r.json()["archives"]
 
     def archive_games(self, archive_url: str) -> list[dict]:
+        """One month's standard-chess games. A month chess.com lists but answers 404 for (the current
+        month, before it has games) is an empty month, not a missing player."""
         r = self._http.get(archive_url)
+        if r.status_code == 404:
+            return []
         r.raise_for_status()
         return [g for g in r.json().get("games", []) if g.get("rules") == "chess"]
 

@@ -59,3 +59,18 @@ def test_games_keeps_the_newer_months_when_an_older_one_fails():
 
     client = ChessComClient(httpx.Client(base_url=BASE_URL, transport=httpx.MockTransport(handler)))
     assert [g["url"][-3:] for g in client.games("roey", 5)] == ["200", "150"]
+
+
+def test_a_listed_month_that_answers_404_is_empty_not_a_missing_player():
+    # chess.com lists the current month before it has games, and answers 404 for it
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/pub/player/roey/games/archives":
+            return httpx.Response(200, json={"archives": [*ARCHIVES, f"{BASE_URL}/player/roey/games/2026/10"]})
+        if path.endswith("/2026/10"):
+            return httpx.Response(404)
+        return httpx.Response(200, json={"games": GAMES[path]})
+
+    c = ChessComClient(httpx.Client(base_url=BASE_URL, transport=httpx.MockTransport(handler)))
+    assert [g["url"][-3:] for g in c.games("roey", 2)] == ["200", "150"]
+    assert c.find_game("roey", "100")["url"].endswith("/100")
