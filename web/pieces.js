@@ -4,11 +4,27 @@
 // ChessCoachPieces.svg("K") -> the markup for a white king; lowercase for black. (The name stays from
 // the earlier drawn-SVG set, so every board keeps calling it the same way.)
 
+// A second set, "Porcelain & Ink" (white porcelain and navy porcelain with gold rims), lives in
+// pieces/porcelain/; the player picks the set in Settings and use() switches every board at once.
+
 (() => {
+  const SETS = { metal: "pieces/", porcelain: "pieces/porcelain/" };
+  let dir = SETS.metal;
+  const src = (ch) => `${dir}${ch === ch.toLowerCase() ? "b" : "w"}${ch.toUpperCase()}.png`;
   function svg(ch, cls = "pcs") {
     const black = ch === ch.toLowerCase();
-    return `<img class="${cls} ${black ? "pb" : "pw"}" src="pieces/${black ? "b" : "w"}${ch.toUpperCase()}.png" alt="" draggable="false">`;
+    return `<img class="${cls} ${black ? "pb" : "pw"}" src="${src(ch)}" alt="" draggable="false">`;
+  }
+  // use("porcelain") -> the set's name as applied; pieces already on the page change too
+  function use(name) {
+    const set = name in SETS ? name : "metal";
+    dir = SETS[set];
+    document.querySelectorAll('img[src*="pieces/"]').forEach((img) => {
+      const m = img.getAttribute("src").match(/([wb][KQRBNP])\.png$/);
+      if (m && !img.closest("[data-piece-set]")) img.src = `${dir}${m[1]}.png`;
+    });
+    return set;
   }
 
-  globalThis.ChessCoachPieces = { svg };
+  globalThis.ChessCoachPieces = { svg, use };
 })();

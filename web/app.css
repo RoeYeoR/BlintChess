@@ -1040,3 +1040,7 @@ form .field > .lbl { font-weight: 600; }
 .themes button[aria-checked="true"] { border-color: var(--amber); color: var(--ink); }
 .themes i { display: block; width: 56px; height: 56px; border-radius: 6px; box-shadow: 0 0 0 3px #E9A12A, 0 3px 8px rgba(0,0,0,.4);
   background: conic-gradient(var(--d) 0 25%, var(--l) 0 50%, var(--d) 0 75%, var(--l) 0) 0 0 / 50% 50%; }
+
+/* the piece-set swatches: a white and a black king of each set on a light/dark square pair */
+.themes.sets i { display: flex; width: 84px; height: 48px; background: linear-gradient(90deg, var(--sq-l) 50%, var(--sq-d) 50%); }
+.themes.sets img { width: 50%; height: 100%; object-fit: contain; }

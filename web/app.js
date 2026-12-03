@@ -364,6 +364,19 @@ document.addEventListener("click", (e) => {
   applyBoardTheme(b.dataset.boardTheme);
 });
 
+// The pieces (Settings): Metal or Porcelain & Ink, applied at once and kept in this browser.
+function applyPieceSet(name) {
+  const set = globalThis.ChessCoachPieces.use(name);
+  document.querySelectorAll("[data-piece-set]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.pieceSet === set)));
+}
+applyPieceSet(store.get("pieceSet"));
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-piece-set]");
+  if (!b) return;
+  store.set({ pieceSet: b.dataset.pieceSet });
+  applyPieceSet(b.dataset.pieceSet);
+});
+
 // ---------- views: the game, the profile, puzzles ----------
 
 let view = "game";
