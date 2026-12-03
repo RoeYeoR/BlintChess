@@ -4,12 +4,13 @@
 // ChessCoachPieces.svg("K") -> the markup for a white king; lowercase for black. (The name stays from
 // the earlier drawn-SVG set, so every board keeps calling it the same way.)
 
-// A second set, "Porcelain & Ink" (white porcelain and navy porcelain with gold rims), lives in
-// pieces/porcelain/, and "Ribbon Silver" (the Metal set wrapped in the logo's golden ribbon) in
-// pieces/ribbon/; the player picks the set in Settings and use() switches every board at once.
+// More sets, each in its own folder: "Ribbon Silver" (the Metal set wrapped in the logo's golden
+// ribbon, pieces/ribbon/), "Porcelain & Ink" (white and navy porcelain with gold rims,
+// pieces/porcelain/) and "Crepe & Cocoa" (golden crepe dough against dark chocolate, pieces/crepe/).
+// The player picks the set in Settings and use() switches every board at once.
 
 (() => {
-  const SETS = { metal: "pieces/", ribbon: "pieces/ribbon/", porcelain: "pieces/porcelain/" };
+  const SETS = { metal: "pieces/", ribbon: "pieces/ribbon/", porcelain: "pieces/porcelain/", crepe: "pieces/crepe/" };
   let dir = SETS.metal;
   const src = (ch) => `${dir}${ch === ch.toLowerCase() ? "b" : "w"}${ch.toUpperCase()}.png`;
   function svg(ch, cls = "pcs") {
