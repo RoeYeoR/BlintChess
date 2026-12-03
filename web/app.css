@@ -975,3 +975,21 @@ header { flex-shrink: 0; }
 .wk-days i.now { box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 55%, transparent); }
 .why-chip.week { color: #F2C27A; border-color: rgba(255, 172, 66, .45); background: rgba(255, 172, 66, .08); }
 @media (max-width: 480px) { .week-card .wk-thumb { width: 84px; } .wk-days i { width: 24px; height: 24px; } }
+
+/* ---------- the player's tactics on Progress ---------- */
+.skills h3 { margin: 10px 0 6px; font-size: 14px; color: var(--muted); font-weight: 700; }
+.skills .sk-lines { margin: 4px 0; padding-inline-start: 18px; display: grid; gap: 4px; }
+.sk-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.sk-list, .sk-ops, .sk-all ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sk-list li, .sk-ops li, .sk-all li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--line); }
+.sk-list li.good { border-inline-start: 3px solid var(--good); }
+.sk-list li.weak { border-inline-start: 3px solid var(--amber); }
+.sk-list .muted, .sk-ops .muted, .sk-all .muted { font-size: 12.5px; }
+.sk-practice { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0; }
+.sk-practice .chip { padding: 3px 10px; border-radius: 999px; font-size: 13px; background: rgba(255, 172, 66, .1);
+  border: 1px solid rgba(255, 172, 66, .4); color: #F2C27A; }
+.sk-all { margin-top: 10px; }
+.sk-all summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.sk-all ul { margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.sk-all li.unseen { opacity: .55; }

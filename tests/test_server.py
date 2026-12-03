@@ -178,7 +178,7 @@ def test_profile_is_built_from_recent_games_and_served(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "REVIEWS_DIR", tmp_path)
     monkeypatch.setattr(server, "_profile_jobs", {})
     monkeypatch.setattr(server, "_game_lists", {})
-    profile.ProfileStore(tmp_path, "roey").save("400000", profile.record(color="black", result="1-0", end_time=1, lessons=[]))
+    profile.ProfileStore(tmp_path, "roey").save("400000", profile.record(color="black", result="1-0", end_time=1, lessons=[], tactics=[]))
 
     class Archive:
         def games(self, username, n):
@@ -201,6 +201,10 @@ def test_profile_is_built_from_recent_games_and_served(tmp_path, monkeypatch):
     assert p["games"] == 3 and p["blind_spots"][0]["name"] == "Allowed a fork"
     assert p["memory"]["text"] == "It happened in 2 of your last 3 games. It's your number one blind spot."
     assert client.get("/api/profile/../etc").status_code in (400, 404)
+    # a game analysed before the chances were read is read again, once
+    profile.ProfileStore(tmp_path, "roey").save("400000", profile.record(color="black", result="1-0", end_time=1, lessons=[]))
+    server._build_profile("roey", 3)
+    assert "400000" in server._profile_jobs["roey"]["tried"]
 
 
 def test_pgn_from_page_understands_you_won_and_you_lost():

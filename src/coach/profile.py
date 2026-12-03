@@ -77,11 +77,11 @@ class ProfileStore:
 
 def record(*, color: str, result: str, end_time: float, lessons: list[dict],
            time_control: str | None = None, time_class: str | None = None, clock: dict | None = None,
-           opponent: str | None = None) -> dict:
+           opponent: str | None = None, tactics: list[dict] | None = None, facts: dict | None = None) -> dict:
     return {
         "color": color, "result": result, "outcome": outcome(result, color), "end_time": end_time,
         "time_control": time_control, "time_class": time_class, "lessons": lessons, "clock": clock,
-        "opponent": opponent,
+        "opponent": opponent, "tactics": tactics, "facts": facts,
     }
 
 

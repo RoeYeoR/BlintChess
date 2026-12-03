@@ -40,6 +40,7 @@ from . import limits
 from . import mailer
 from . import mastery
 from . import weekplan
+from . import skills
 from . import usage
 from .enginecache import EngineCache, engine_id
 from . import profile as profiles
@@ -506,7 +507,9 @@ def _build_profile(username: str, count: int) -> None:
     try:
         store = profiles.ProfileStore(REVIEWS_DIR, username)
         recent = [g for g in _recent_games(username, count) if g.get("pgn") and _GAME_ID_RE.match(_game_id(g))]
-        todo = [g for g in recent if not store.has(_game_id(g))]
+        # a game analysed before the chances were read (no "tactics") is read again, once
+        old = {r["game_id"] for r in store.records() if r.get("game_id") and r.get("tactics") is None}
+        todo = [g for g in recent if not store.has(_game_id(g)) or _game_id(g) in old]
         job["total"] = len(todo)
         joblog.update(_db(), logged, total=len(todo), done=0)
         path = find_stockfish()
@@ -522,7 +525,8 @@ def _build_profile(username: str, count: int) -> None:
                     store.save(_game_id(game), profiles.record(
                         color=found["color"], result=found["result"], end_time=game.get("end_time", 0),
                         lessons=found["lessons"], time_control=found["time_control"], time_class=game.get("time_class"),
-                        clock=found.get("clock"), opponent=(gamelist.summary(game, sources.name(username)) or {}).get("opponent")))
+                        clock=found.get("clock"), opponent=(gamelist.summary(game, sources.name(username)) or {}).get("opponent"),
+                        tactics=found.get("tactics"), facts=found.get("facts")))
                 job["done"] += 1
                 job.setdefault("tried", []).append(_game_id(game))
                 joblog.update(_db(), logged, done=job["done"])
@@ -535,6 +539,7 @@ def _build_profile(username: str, count: int) -> None:
         joblog.finish(_db(), logged, job["error"])
 
 
+DEEP_GAMES = int(os.environ.get("BLINT_DEEP_GAMES", "100"))  # how far back the profile reads, in the background
 _game_lists: dict[str, tuple[float, int, list[dict]]] = {}  # username -> (fetched at, n, games)
 _LIST_TTL = 120  # seconds: the home polls while games are analysed; chess.com is asked at most this often
 
@@ -592,6 +597,10 @@ def list_games(username: str, n: int = 25, lang: str = "he") -> dict:
     resting = job.get("error") and time.time() - job.get("started", 0) < 60
     if pending and job.get("status") != "running" and not resting:
         job = _start_build(username, n)
+    elif DEEP_GAMES > n and not pending and job.get("status") != "running" and not resting and not job.get("deep"):
+        # the listed games are done: go further back, so strengths and weaknesses rest on many games
+        job = _start_build(username, DEEP_GAMES)
+        job["deep"] = True
     view = {k: v for k, v in job.items() if k != "tried"} or None
     return {"games": rows, "build": view, "spotlight": gamelist.spotlight(records, i18n.get(lang), time.time())}
 
@@ -602,7 +611,7 @@ def build_profile(username: str, req: ProfileRequest | None = None) -> dict:
     if not _USERNAME_RE.match(username):
         raise HTTPException(400, "invalid chess.com username")
     key = username.lower()
-    count = max(1, min((req or ProfileRequest()).games, gamelist.MOST))
+    count = max(1, min((req or ProfileRequest()).games, max(DEEP_GAMES, gamelist.MOST)))
     return _start_build(key, count)
 
 
@@ -620,7 +629,18 @@ def get_profile(username: str, lang: str = "he", game_id: str | None = None, mis
     _connect(account, username)
     wardrobe = Wardrobe(REVIEWS_DIR, username, account)
     week = weekly(records, PuzzleBook(REVIEWS_DIR, username, account).schedule(), wardrobe.missions(), i18n.get(lang), time.time())
-    return {**built, "gear": wardrobe.gear(i18n.get(lang)), "week": week, "build": {k: v for k, v in (_profile_jobs.get(username.lower()) or {}).items() if k != "tried"} or None}
+    return {**built, "gear": wardrobe.gear(i18n.get(lang)), "week": week, "skills": skills_view(records, i18n.get(lang)), "build": {k: v for k, v in (_profile_jobs.get(username.lower()) or {}).items() if k != "tried"} or None}
+
+
+def skills_view(records: list[dict], L: i18n.Lang) -> dict | None:
+    """Strengths, weaknesses and every theme's count, with the themes' names in the player's language."""
+    s = skills.infer(records)
+    if s is None:
+        return None
+    name = lambda row: {**row, "name": L.t(f"theme.{row['theme']}")}  # noqa: E731
+    return {**s, "themes": [name(r) for r in s["themes"]], "strengths": [name(r) for r in s["strengths"]],
+            "weaknesses": [name(r) for r in s["weaknesses"]],
+            "practice": [{"theme": t, "name": L.t(f"theme.{t}")} for t in skills.priorities(s)[:5]]}
 
 
 @app.get("/api/gear/{username}")

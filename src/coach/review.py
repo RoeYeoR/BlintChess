@@ -7,7 +7,7 @@ import io
 import chess
 import chess.pgn
 
-from . import i18n
+from . import i18n, skills
 from .analysis import Engine, analyze_game
 from .clock import game_clock
 from .lessons import game_lessons
@@ -132,10 +132,37 @@ def lessons_pgn(pgn: str, username: str, engine: Engine, *, depth: int = 12, cac
         result=game.headers.get("Result", "*"), time_class=None, time_control=time_control, win_probs=[], moments=moments,
     )
     think = _clock(review, plies, color, game)
+    probe = _Probe(engine, depth=depth)
     return {
         "color": review.player_color,
         "result": review.result,
         "time_control": time_control,
         "clock": review.clock,
-        "lessons": game_lessons(review, plies, _Probe(engine, depth=depth), think),
+        "lessons": game_lessons(review, plies, probe, think),
+        "tactics": skills.scan(plies, color, extra=_engine_motifs(plies, probe)),
+        "facts": skills.game_facts(plies, color, dict(game.headers)),
     }
+
+
+def _engine_motifs(plies, probe):
+    """The two themes only an engine can see (zugzwang, the in-between move), for the best move of a chance."""
+    from .motifs import describe_move
+
+    last = {p.fen_before: p for p in plies}
+    prev_capture: dict[str, int | None] = {}
+    for a, b in zip(plies, plies[1:]):
+        board = chess.Board(a.fen_before)
+        mv = board.parse_san(a.san)
+        prev_capture[b.fen_before] = mv.to_square if board.is_capture(mv) else None
+
+    def extra(board: chess.Board, san: str) -> list[str]:
+        fen = board.fen()
+        p = last.get(fen)
+        try:
+            idea = describe_move(board, san, probe, pv=list(p.before.best_line) if p else None,
+                                 last_capture_square=prev_capture.get(fen))
+        except ValueError:
+            return []
+        return [m for m in idea.motifs if m in ("zugzwang", "intermezzo")]
+
+    return extra

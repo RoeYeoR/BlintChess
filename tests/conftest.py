@@ -69,6 +69,7 @@ def _keep_tests_out_of_the_real_reviews(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "REVIEWS_DIR", tmp_path)
     server._buckets.clear()
     monkeypatch.setattr(server, "_resolve_soon", lambda username: None)  # no lookups on chess.com from tests
+    monkeypatch.setattr(server, "DEEP_GAMES", 0)  # no background analysis of older games from tests
     for var in ("BLINT_SMTP_HOST", "BLINT_MAIL_FROM", "BLINT_PUBLIC_URL"):  # never real mail from tests (.env may set them)
         monkeypatch.delenv(var, raising=False)
 

@@ -1374,6 +1374,7 @@ async function loadProfile() {
   // What to do next comes first; what it's based on follows; the rest is context.
   showProfile(`
     ${p.focus ? `<section class="card focus"><span class="eyebrow">${Sg.svg(Sg.category(p.focus.category))}${escapeHtml(t("next_game_focus"))}</span><p>${escapeHtml(p.focus.text)}</p></section>` : ""}
+    ${skillsHtml(p.skills)}
     <section class="card" id="atlasBox"><h2>${Sg.svg("atlas")}${escapeHtml(t("atlas_title"))}</h2><p class="muted">${escapeHtml(t("atlas_building"))}</p></section>
     <section class="card"><h2>${escapeHtml(t("blind_spots_title"))}</h2>
       ${p.games ? `<p class="muted">${escapeHtml(t("profile_summary", { g: p.games, m: p.mistakes }))}</p>` : `<p>${escapeHtml(t("profile_empty"))}</p>`}
@@ -1384,7 +1385,7 @@ async function loadProfile() {
     <div class="build">${progress}</div>`);
   $("buildProfile")?.addEventListener("click", async () => {
     await fetch(`${SERVER}/api/profile/${encodeURIComponent(username)}/build`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ games: 20 }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ games: 100 }),
     }).catch(() => null);
     loadProfile();
   });
@@ -1493,6 +1494,38 @@ $("profile").addEventListener("click", (e) => {
 });
 
 // Think time on usual moves against the moves that decided games, as two bars.
+// What the games say: tactics found and missed by theme, the themes to practise, and the rest
+// (converting, saving, phases, openings, the clock).
+function skillsHtml(s) {
+  if (!s) return "";
+  const row = (x, good) => `<li class="${good ? "good" : "weak"}"><b>${escapeHtml(x.name)}</b><span class="muted">${escapeHtml([
+    x.chances ? (good ? t("sk_found", { f: x.found, n: x.chances }) : t("sk_missed", { m: x.chances - x.found, n: x.chances })) : "",
+    !good && x.allowed ? t("sk_allowed", { k: x.allowed }) : ""].filter(Boolean).join(" · "))}</span></li>`;
+  const lines = [
+    s.attack.chances ? t("sk_attack", { f: s.attack.found, n: s.attack.chances }) : "",
+    s.defense.chances ? t("sk_defense", { f: s.defense.found, n: s.defense.chances }) : "",
+    s.clock.low.chances >= 3 ? t("sk_clock", { f: s.clock.low.found, n: s.clock.low.chances }) : "",
+    s.conversion.games >= 2 ? t("sk_conv", { w: s.conversion.won, n: s.conversion.games }) : "",
+    s.saves.games >= 2 ? t("sk_saves", { s: s.saves.saved, n: s.saves.games }) : "",
+  ].filter(Boolean);
+  const ph = Object.entries(s.phase_loss).filter(([, v]) => v.per_move != null && v.moves >= 20).sort((a, b) => b[1].per_move - a[1].per_move)[0];
+  if (ph) lines.push(t("sk_phase", { phase: t(`phase_${ph[0]}`) }));
+  const ops = s.openings.length ? `<h3>${escapeHtml(t("sk_openings"))}</h3><ul class="sk-ops">${s.openings.map((o) => `<li><b>${escapeHtml(o.name.replace(/-/g, " "))}</b>
+    <span class="muted">${escapeHtml(t(o.color === "white" ? "sk_white" : "sk_black"))} · ${escapeHtml(t("sk_score", { p: Math.round(o.score * 100), n: o.games }))}</span></li>`).join("")}</ul>` : "";
+  const all = [...s.themes].sort((a, b) => (b.chances + b.allowed) - (a.chances + a.allowed));
+  return `<section class="card skills"><h2>${escapeHtml(t("sk_title"))}</h2><p class="muted">${escapeHtml(t("sk_games", { g: s.games }))}</p>
+    ${lines.length ? `<ul class="sk-lines">${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>` : ""}
+    ${s.strengths.length || s.weaknesses.length ? `<div class="sk-cols">
+      ${s.strengths.length ? `<div><h3>${escapeHtml(t("sk_strong"))}</h3><ul class="sk-list">${s.strengths.map((x) => row(x, true)).join("")}</ul></div>` : ""}
+      ${s.weaknesses.length ? `<div><h3>${escapeHtml(t("sk_weak"))}</h3><ul class="sk-list">${s.weaknesses.map((x) => row(x, false)).join("")}</ul></div>` : ""}
+    </div>` : `<p class="muted">${escapeHtml(t("sk_none"))}</p>`}
+    ${s.practice.length ? `<p class="sk-practice"><span class="eyebrow">${escapeHtml(t("sk_practice"))}</span>${s.practice.map((x) => `<span class="chip">${escapeHtml(x.name)}</span>`).join("")}</p>` : ""}
+    ${ops}
+    <details class="sk-all"><summary>${escapeHtml(t("sk_all"))}</summary><ul>${all.map((x) => `<li class="${x.chances || x.allowed ? "" : "unseen"}">
+      <b>${escapeHtml(x.name)}</b><span class="muted">${escapeHtml(x.chances || x.allowed ? [x.chances ? t("sk_found", { f: x.found, n: x.chances }) : "",
+        x.allowed ? t("sk_allowed", { k: x.allowed }) : ""].filter(Boolean).join(" · ") : t("sk_unseen"))}</span></li>`).join("")}</ul></details></section>`;
+}
+
 function clockHtml(c) {
   if (!c) return "";
   const top = Math.max(c.usual_s, c.mistake_s) || 1;
