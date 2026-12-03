@@ -993,3 +993,4 @@ header { flex-shrink: 0; }
 .sk-all summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .sk-all ul { margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .sk-all li.unseen { opacity: .55; }
+.why-chip.weak { color: #F5A99A; border-color: rgba(240, 120, 100, .45); background: rgba(240, 120, 100, .08); }

@@ -30,6 +30,7 @@ DAY = 86400
 INTERVALS = {1: 1 * DAY, 2: 3 * DAY, 3: 7 * DAY, 4: 21 * DAY}  # box -> wait before the next try
 LEARNED = 5
 PER_DAY = 5  # a short daily set, not a grind
+FOCUS_THEMES = 3  # the weakest themes a day's new puzzles lean towards
 
 
 def puzzle_from(record: dict, lesson: dict, L: i18n.Lang, now: float) -> dict | None:
@@ -77,6 +78,47 @@ def puzzle_from(record: dict, lesson: dict, L: i18n.Lang, now: float) -> dict | 
     }
 
 
+def _theme_name(themes: list[str], L: i18n.Lang) -> str | None:
+    main = [t for t in themes if t not in ("endgame_tactic", "defense")] or themes
+    return L.t(f"theme.{main[0]}") if main else None
+
+
+def chance_puzzle(record: dict, row: dict, L: i18n.Lang, now: float) -> dict | None:
+    """A chance the player missed in a game (skills.scan), asked again: find the move that won (or held)."""
+    if row.get("who") != "me" or row.get("found") or not row.get("fen") or not row.get("best"):
+        return None
+    board = chess.Board(row["fen"])
+    try:
+        move = board.parse_san(row["best"])
+    except ValueError:
+        return None
+    themes = row.get("themes") or []
+    main = [t for t in themes if t not in ("endgame_tactic", "defense")]
+    ended = record.get("end_time")
+    days = int((now - ended) // DAY) if ended is not None else 0
+    return {
+        "id": f"{record['game_id']}-c{row['ply']}",
+        "fen": board.fen(),
+        "orientation": "white" if board.turn == chess.WHITE else "black",
+        "kind": "mine",
+        "category": f"chance:{main[0] if main else row['kind']}",
+        "name": _theme_name(themes, L) or L.t("pz.chance"),
+        "themes": themes,
+        "prompt": L.t("pz.prompt.chance" if row["kind"] == "attack" else "pz.prompt.hold"),
+        "hint": fact_hint(board, move, L),
+        "source": L.t("pz.source.today") if days <= 0 else L.n("pz.source", days),
+        "answer": {
+            "san": board.san(move),
+            "from": chess.square_name(move.from_square),
+            "to": chess.square_name(move.to_square),
+            "promotion": chess.piece_symbol(move.promotion) if move.promotion else None,
+        },
+        "solved": L.t("pz.solved.mine", san=board.san(move)),
+        "game": game_ref(record, row["ply"]),
+        "legal": legal_map(board),
+    }
+
+
 class PuzzleBook:
     """The schedule of every puzzle one person has seen (their own: `account`; without one, the player's)."""
 
@@ -93,23 +135,62 @@ class PuzzleBook:
         self.db.put(self.own, "puzzles", schedule)
 
     def all(self, L: i18n.Lang, now: float) -> list[dict]:
-        out = []
+        out, fens = [], set()
         for rec in self.store.records():  # newest games first
+            chances = {c["ply"]: c for c in rec.get("tactics") or []}
+            asked = set()
             for lesson in rec.get("lessons", []):
                 p = puzzle_from(rec, lesson, L, now)
                 if p is not None:
+                    # its themes: the player's own chance at that move, or the opponent's right after it
+                    at = lesson["ply"] + (1 if lesson["category"].startswith("allowed:") else 0)
+                    p["themes"] = (chances.get(at) or {}).get("themes") or []
+                    asked.add(lesson["ply"])
+                    out.append(p)
+            for row in rec.get("tactics") or []:
+                if row.get("ply") in asked or row.get("fen") in fens:
+                    continue  # already a puzzle from the same moment (or the very same position)
+                p = chance_puzzle(rec, row, L, now)
+                if p is not None:
+                    fens.add(row["fen"])
                     out.append(p)
         return out
 
-    def due(self, L: i18n.Lang, now: float | None = None, limit: int = PER_DAY) -> dict:
+    def due(self, L: i18n.Lang, now: float | None = None, limit: int = PER_DAY, priority: list[str] | None = None) -> dict:
+        """`priority`: the themes the player most needs (skills.priorities), most needed first. New puzzles
+        that show one of them come before the rest, the most needed first; each says which theme it is for."""
         now = time.time() if now is None else now
         schedule = self.schedule()
         puzzles = self.all(L, now)
         state = lambda p: schedule.get(p["id"], {"box": 0, "due": 0})  # noqa: E731
         live = [p for p in puzzles if state(p)["box"] < LEARNED]
         due = [p for p in live if state(p)["due"] <= now]
-        # Puzzles seen before come first (they are what repetition is for), then new ones, newest games first.
-        due.sort(key=lambda p: (state(p)["box"] == 0, state(p)["due"]))
+        rank = {t: i for i, t in enumerate((priority or [])[:FOCUS_THEMES])}
+
+        def need(p: dict) -> int:
+            hits = [rank[t] for t in p.get("themes") or [] if t in rank]
+            return min(hits) if hits else len(rank)
+
+        for p in due:
+            hits = sorted((rank[t], t) for t in p.get("themes") or [] if t in rank)
+            if hits:
+                p["focus_theme"] = {"theme": hits[0][1], "name": L.t(f"theme.{hits[0][1]}")}
+        # Puzzles seen before come first (they are what repetition is for), then new ones: those for the
+        # player's weakest themes first, then the newest games.
+        due.sort(key=lambda p: (state(p)["box"] == 0, need(p) if state(p)["box"] == 0 else 0, state(p)["due"]))
+        # among the new ones for weak themes, take turns between the themes (a fork, a pin, a fork...)
+        seen_before = [p for p in due if state(p)["box"] != 0]
+        focus = [p for p in due if state(p)["box"] == 0 and p.get("focus_theme")]
+        rest = [p for p in due if state(p)["box"] == 0 and not p.get("focus_theme")]
+        queues: dict[str, list[dict]] = {}
+        for p in focus:
+            queues.setdefault(p["focus_theme"]["theme"], []).append(p)
+        turns = []
+        while any(queues.values()):
+            for q in queues.values():
+                if q:
+                    turns.append(q.pop(0))
+        due = seen_before + turns + rest
         upcoming = [state(p)["due"] for p in live if state(p)["due"] > now]
         for p in due[:limit]:  # what happened last time, for the line before the board
             s = schedule.get(p["id"]) or {}

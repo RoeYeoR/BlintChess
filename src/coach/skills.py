@@ -64,6 +64,8 @@ def scan(plies: list[Ply], color: chess.Color, extra=None) -> list[dict]:
         found = p.san == line[0] or played >= best - KEPT
         row = {"ply": p.index, "who": "me" if side == color else "opp", "kind": kind, "found": found,
                "themes": themes, "phase": game_phase(board), "clock": p.clock_s}
+        if side == color:  # the player's own chance: kept whole, so a missed one can be asked again as a puzzle
+            row.update(fen=p.fen_before, best=line[0], line=line[:6])
         # handed over: the opponent got an attack right after one of the player's mistakes (an exact
         # defence the opponent had to find is the player's pressure, not a gift)
         if side != color and kind == "attack" and i > 0 and plies[i - 1].color == color:
@@ -191,6 +193,18 @@ def infer(records: list[dict]) -> dict | None:
         "phase_loss": phase_loss,
         "openings": sorted(ops, key=lambda o: (-o["games"], o["name"]))[:8],
     }
+
+
+def practice(schedule: dict, puzzles: list[dict]) -> dict[str, dict]:
+    """How each theme goes in practice: every try on a puzzle that shows it (the puzzles' logs)."""
+    out: dict[str, dict] = {}
+    for p in puzzles:
+        log = (schedule.get(p["id"]) or {}).get("log") or []
+        for t in p.get("themes") or []:
+            row = out.setdefault(t, {"right": 0, "tries": 0})
+            row["tries"] += len(log)
+            row["right"] += sum(1 for _, ok in log if ok)
+    return out
 
 
 def _cost(x: dict) -> float:

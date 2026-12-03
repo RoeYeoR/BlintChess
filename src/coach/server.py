@@ -808,7 +808,8 @@ def today_items(puzzles: list[dict], drills: list[dict], most: int = _TODAY_MOST
 
     due = rhythm([p for p in puzzles if review(p, "puzzle")], [d for d in drills if review(d, "drill")], most)
     new = rhythm([p for p in puzzles if not review(p, "puzzle")], [d for d in drills if not review(d, "drill")], most - len(due))
-    items = [{**x, "why": "due"} for x in due] + [{**x, "why": "new"} for x in new]
+    # a new position for one of the player's weakest themes says so ("weak")
+    items = [{**x, "why": "due"} for x in due] + [{**x, "why": "weak" if x.get("focus_theme") else "new"} for x in new]
     for i in range(1, len(items) - 1):  # interleave: a pattern twice in a row swaps with the next other one
         pat = items[i].get("pattern")
         if pat and pat == items[i - 1].get("pattern"):
@@ -856,7 +857,8 @@ def get_today(username: str, lang: str = "he", tz: int = 0, account: str = Depen
         threading.Thread(target=_refresh_games, args=(username,), daemon=True).start()
     _connect(account, username)
     book, records = _flash_book(username, account)
-    due = PuzzleBook(REVIEWS_DIR, username, account).due(L)
+    priority = skills.priorities(skills.infer(records))  # the themes the games say the player most needs
+    due = PuzzleBook(REVIEWS_DIR, username, account).due(L, priority=priority)
     drills = book.drills(records, L, n=8, due_only=True)  # due and new ones, with a safe position or two among them
     coach = _coach_focus(account, key, book, records, L)
     items = today_items(due["puzzles"], drills)
@@ -878,7 +880,9 @@ def get_today(username: str, lang: str = "he", tz: int = 0, account: str = Depen
         "items": items,
         # the plan in two numbers: positions coming back, and new ones from the games
         "plan": {"due": sum(1 for x in items if x.get("why") == "due"), "new": sum(1 for x in items if x.get("why") == "new"),
-                 "focus": sum(1 for x in items if x.get("why") in ("week", "coach"))},
+                 "focus": sum(1 for x in items if x.get("why") in ("week", "coach")),
+                 "weak": sum(1 for x in items if x.get("why") == "weak")},
+        "practice": [{"theme": t, "name": L.t(f"theme.{t}")} for t in priority[:3]],
         "week": week,
         "focus": built["focus"],
         "spot": (built["blind_spots"] or [None])[0],
@@ -949,7 +953,7 @@ def answer_flash(username: str, drill_id: str, req: FlashAnswer, account: str = 
 
 # ---------- personal puzzles ----------
 
-_PUZZLE_ID_RE = re.compile(r"^(?:\d{5,20}|[A-Za-z0-9]{8})-\d{1,4}$")
+_PUZZLE_ID_RE = re.compile(r"^(?:\d{5,20}|[A-Za-z0-9]{8})-c?\d{1,4}$")  # c: a chance missed in a game
 
 
 class PuzzleAnswer(BaseModel):
@@ -971,7 +975,15 @@ def answer_puzzle(username: str, puzzle_id: str, req: PuzzleAnswer, account: str
     if not _USERNAME_RE.match(username) or not _PUZZLE_ID_RE.match(puzzle_id):
         raise HTTPException(400, "invalid username or puzzle id")
     L = i18n.get(req.lang)
-    return _with_mastery(username, account, puzzle_id, L, lambda: PuzzleBook(REVIEWS_DIR, username, account).answer(puzzle_id, req.correct, L))
+    book = PuzzleBook(REVIEWS_DIR, username, account)
+    out = _with_mastery(username, account, puzzle_id, L, lambda: book.answer(puzzle_id, req.correct, L))
+    puzzles = book.all(L, time.time())
+    this = next((p for p in puzzles if p["id"] == puzzle_id), None)
+    main = [t for t in (this or {}).get("themes") or [] if t not in ("endgame_tactic", "defense")]
+    if main:  # how the theme goes in practice, over every puzzle that shows it
+        row = skills.practice(book.schedule(), puzzles).get(main[0], {"right": 0, "tries": 0})
+        out["theme"] = {"theme": main[0], "name": L.t(f"theme.{main[0]}"), **row}
+    return out
 
 
 # ---------- play the decisive moment again ----------

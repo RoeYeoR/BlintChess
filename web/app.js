@@ -479,13 +479,18 @@ async function loadToday() {
 function planText(plan, n) {
   const m = Math.max(1, Math.round(n * 0.7));
   if (!plan) return t("today_sub", { n, m });
-  return [plan.focus ? t("today_plan_focus", { n: plan.focus }) : "", plan.due ? t("today_plan_due", { n: plan.due }) : "",
+  return [plan.focus ? t("today_plan_focus", { n: plan.focus }) : "", plan.weak ? t("today_plan_weak", { n: plan.weak }) : "",
+    plan.due ? t("today_plan_due", { n: plan.due }) : "",
     plan.new ? t("today_plan_new", { n: plan.new }) : "", t("today_min", { m })]
     .filter(Boolean).join(" · ");
 }
 
 // Why this position is in today's session, beside the steps.
-const whyChip = (it) => (it?.why && ["due", "new", "coach", "week"].includes(it.why) ? `<span class="why-chip ${it.why}">${escapeHtml(t(`why_${it.why}`))}</span>` : "");
+const whyChip = (it) => (it?.why === "weak" && it.focus_theme ? `<span class="why-chip weak">${escapeHtml(t("why_weak", { name: it.focus_theme.name }))}</span>`
+  : it?.why && ["due", "new", "coach", "week"].includes(it.why) ? `<span class="why-chip ${it.why}">${escapeHtml(t(`why_${it.why}`))}</span>` : "");
+
+// After a puzzle: how its theme goes in practice so far.
+const themeHtml = (th) => (th?.tries ? `<p class="fb-level">${escapeHtml(th.name)} · <span class="muted">${escapeHtml(t("theme_practice", { r: th.right, n: th.tries }))}</span></p>` : "");
 
 // A pattern's level after an answer: a level reached is said out loud; otherwise where it stands and what's next.
 function masteryHtml(m) {
@@ -876,6 +881,7 @@ async function attempt(from, to) {
   $("pzFb").innerHTML = fbCard({ tone: right ? "good gold" : "learn", head: right ? p.solved : t("pz_learn_head", { san: p.answer.san }),
     body: right ? "" : t("pz_learn_body"), why: true, note: schedule?.text || "" });
   if (schedule?.mastery) $("pzFb").firstElementChild.insertAdjacentHTML("beforeend", masteryHtml(schedule.mastery));
+  if (schedule?.theme) $("pzFb").firstElementChild.insertAdjacentHTML("beforeend", themeHtml(schedule.theme));
   $("pzSteps").innerHTML = stepsHtml(PZ_STEPS, 1);
   const q = document.querySelector("#puzzles .pz-q");
   if (q) q.textContent = t("pz_after");  // the question is answered: now say what to look at
