@@ -64,6 +64,9 @@
     gear: ring(24, 24, 9) + line("M24 4v6M24 38v6M4 24h6M38 24h6M10 10l4 4M34 34l4 4M38 10l-4 4M14 34l-4 4") + curl(24, 24, { r: 3.6, a: 0, L: 0 }),
     atlas: box(6, 6, 15, 15) + box(27, 6, 15, 15) + box(6, 27, 15, 15) + box(27, 27, 15, 15) + curl(34.5, 34.5, { r: 4, a: 180, L: 0 }),
     chart: line("M6 6v36h36M12 34l8-9 6 5 10-14") + curl(40, 12, { r: 4.5, a: 135, L: 1 }),
+    // the board's size: four corners pulled out (bigger) or pushed in (smaller), the curl in the middle
+    bigger: line("M6 17V6h11M31 6h11v11M42 31v11H31M17 42H6V31M6 6l9 9M42 6l-9 9M42 42l-9-9M6 42l9-9") + curl(24, 24, { r: 4, a: 0, L: 0 }),
+    smaller: line("M15 6v9H6M33 6v9h9M33 42v-9h9M15 42v-9H6M6 6l9 9M42 6l-9 9M42 42l-9-9M6 42l9-9") + curl(24, 24, { r: 4, a: 0, L: 0 }),
     streak: line("M24 44c-9 0-14-6-14-13 0-8 7-12 8-20 4 3 6 7 6 11 2-2 3-5 3-8 5 4 11 10 11 17 0 7-5 13-14 13z") + curl(24, 34, { r: 4.5, a: -90, L: 2 }),
   };
 

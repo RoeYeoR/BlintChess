@@ -811,7 +811,7 @@ function renderPuzzle() {
   const d = pz.data;
   $("puzzles").innerHTML = `
     ${pz.run ? "" : `<p class="muted">${pz.i ? `<button class="linkish back-step" type="button" data-pz="prev">← ${escapeHtml(t("step_back"))}</button> ` : ""}${escapeHtml(t("pz_intro", { due: d.due, total: d.total, learned: d.learned }))}</p>`}
-    ${gameLine(p.game, "", `<span class="tools">${flipBtn()}</span>`) || `<p class="src"><span class="tools">${flipBtn()}</span></p>`}
+    ${gameLine(p.game, "", `<span class="tools">${flipBtn()}${sizeBtns()}</span>`) || `<p class="src"><span class="tools">${flipBtn()}</span></p>`}
     <div class="pz-head"><span id="pzFace"></span><div class="bubble"><small>${Sg.svg(Sg.category(p.category))}${escapeHtml(p.name)}</small><p class="pz-q">${escapeHtml(p.prompt)}</p></div></div>
     <div class="pz-board${flipCls()}" id="pzBoard">${boardHtml(p)}</div>
     <aside class="panel" id="pzPanel">${whyChip(p)}<div id="pzSteps">${stepsHtml(PZ_STEPS, 0)}</div>
@@ -1064,7 +1064,7 @@ function renderDrill() {
   const turn = dr.fen.split(" ")[1] === "w" ? "white" : "black";
   fl.running = true;
   const back = fl.run ? "" : `<button class="linkish back-step" type="button" data-fl="prev">← ${escapeHtml(t(fl.i ? "step_back" : "back_progress"))}</button>`;
-  const tools = `<span class="tools">${fl.run ? "" : timerBtn()}${flipBtn()}</span>`;
+  const tools = `<span class="tools">${fl.run ? "" : timerBtn()}${flipBtn()}${sizeBtns()}</span>`;
   $("flash").innerHTML = `<div class="fl-top">${back}${fl.run ? "" : `<span class="muted">${fl.i + 1}/${fl.drills.length}</span>`}${showMs ? `<div class="fl-timer" style="--pace:${showMs}ms"></div>` : ""}</div>
     ${gameLine(dr.game, "", tools) || `<p class="src">${tools}</p>`}
     <p class="fl-q" id="flQ">${escapeHtml(t(turn === "white" ? "flash_q_white" : "flash_q_black"))}</p>
@@ -1306,6 +1306,64 @@ document.addEventListener("click", (e) => {
   document.querySelectorAll("#flBoard, #pzBoard").forEach((el) => el.classList.toggle("flipped", sideFlip));
   document.querySelectorAll("[data-flip] span").forEach((el) => { el.textContent = t(sideFlip ? "flip_back" : "flip_side"); });
 });
+
+// --- 8. the board's size: the player makes board and frame bigger or smaller, as one object ---
+// The size is a share of the board's size before this (the layout's own, from the screen's height): 150% at
+// first, 10% a step. It never goes past the room beside the panel (the panel keeps at least 300px on the
+// right), nor past the larger of 150% and what fits the screen's height (the page scrolls a little at 150% on
+// a short screen, as asked), nor under 60%. Kept per device. Phones keep the full-width board.
+const BOARD = { def: 1.5, min: 0.6, step: 0.1, panel: 300, gap: 24 };
+let boardScale = Math.min(3, Math.max(BOARD.min, +store.get("boardScale") || BOARD.def));
+let boardLimits = { scale: boardScale, lo: BOARD.min, hi: 3 };
+const boardPct = (s) => Math.round(s * 100);
+const sizeBtns = () => `<button class="tool" type="button" data-size="-1" title="${escapeHtml(t("board_smaller", { p: boardPct(boardLimits.scale) }))}"${boardLimits.scale <= boardLimits.lo + 1e-6 ? " disabled" : ""}>${Sg.svg("smaller")}<span>${escapeHtml(t("board_smaller", { p: boardPct(boardLimits.scale) }))}</span></button>` +
+  `<button class="tool" type="button" data-size="1" title="${escapeHtml(t("board_bigger", { p: boardPct(boardLimits.scale) }))}"${boardLimits.scale >= boardLimits.hi - 1e-6 ? " disabled" : ""}>${Sg.svg("bigger")}<span>${escapeHtml(t("board_bigger", { p: boardPct(boardLimits.scale) }))}</span></button>`;
+function sizeBoard() {
+  for (const sec of [$("flash"), $("puzzles")]) {
+    const el = sec.querySelector(":scope > .pz-board");
+    if (!el || sec.hidden || !sec.offsetParent || innerWidth <= 720) { sec.classList.remove("sized"); continue; }
+    sec.classList.remove("sized");
+    const base = el.offsetWidth;  // the layout's own size, as before
+    if (!base) continue;
+    const wide = innerWidth >= 1200;
+    const room = wide ? sec.clientWidth - BOARD.panel - 2 * BOARD.gap : sec.clientWidth;
+    const top = el.getBoundingClientRect().top + scrollY;
+    const fitH = innerHeight - top - 16;  // the whole object in view
+    const maxW = Math.max(base * BOARD.min, Math.min(room, Math.max(base * BOARD.def, fitH)));
+    const lo = BOARD.min, hi = Math.max(lo, maxW / base);
+    const scale = Math.min(hi, Math.max(lo, boardScale));
+    boardLimits = { scale, lo, hi };
+    sec.style.setProperty("--board-w", `${Math.round(base * scale)}px`);
+    sec.classList.add("sized");
+    sec.querySelectorAll("[data-size]").forEach((b) => {
+      const up = b.dataset.size === "1", key = up ? "board_bigger" : "board_smaller";
+      b.disabled = up ? scale >= hi - 1e-6 : scale <= lo + 1e-6;
+      b.title = t(key, { p: boardPct(scale) });
+      b.querySelector("span").textContent = t(key, { p: boardPct(scale) });
+    });
+  }
+}
+function stepBoard(dir) {
+  const { scale, lo, hi } = boardLimits;
+  boardScale = dir === 0 ? BOARD.def : Math.min(hi, Math.max(lo, Math.round((scale + dir * BOARD.step) * 10) / 10));
+  store.set({ boardScale: String(boardScale) });
+  sizeBoard();
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-size]"); if (b) stepBoard(+b.dataset.size); });
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
+  const dir = { "+": 1, "=": 1, "-": -1, "0": 0 }[e.key];
+  if (dir === undefined || !document.querySelector("#flash > .pz-board, #puzzles > .pz-board")?.offsetParent) return;
+  e.preventDefault();
+  stepBoard(dir);
+});
+{
+  let queued = 0;
+  const later = () => { cancelAnimationFrame(queued); queued = requestAnimationFrame(sizeBoard); };
+  const watch = new MutationObserver(later);
+  for (const sec of [$("flash"), $("puzzles")]) watch.observe(sec, { childList: true, attributes: true, attributeFilter: ["hidden"] });
+  addEventListener("resize", later);
+}
 
 $("flash").addEventListener("click", (e) => {
   const sq = e.target.closest("[data-fsq]")?.dataset.fsq;

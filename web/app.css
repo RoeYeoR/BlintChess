@@ -155,7 +155,7 @@ input, select {
 .pz-board { position: relative; width: 100%; max-width: 380px; aspect-ratio: 1; align-self: center; direction: ltr;
   container-type: inline-size; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
   border-radius: var(--r-sm); overflow: hidden; box-shadow: 0 0 0 1px var(--line-2), 0 12px 30px rgba(0, 0, 0, .35); }
-.pz-board button { border: 0; padding: 0; margin: 0; display: grid; place-items: center; cursor: pointer;
+.pz-board button { border: 0; padding: 0; margin: 0; display: grid; place-items: center; cursor: default;
   font: normal 10.5cqw/1 "Segoe UI Symbol", "Noto Sans Symbols 2", serif; }
 .pz-board .l { background: #D8D2C7; } .pz-board .d { background: #34425C; }
 .pz-board .w { color: #fbfbf8; text-shadow: 0 0 1px #111, 0 0 1px #111, 0 1px 1px #111; } .pz-board .b { color: #10151a; }
@@ -551,6 +551,7 @@ img.pcs.pw { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
 /* ---------- dragging pieces ---------- */
 .pz-board { touch-action: none; }
 .pz-board > button.w, .pz-board > button.b { cursor: grab; }
+.pz-board > button.tgt { cursor: pointer; }  /* an empty square shows the plain arrow; only a piece, or where the held piece may go, changes it */
 .drag-ghost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; cursor: grabbing;
   filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .5)) !important; }
 .pz-board .tgt::after { content: ""; position: absolute; inset: 37%; border-radius: 50%; background: rgba(255, 172, 66, .6); pointer-events: none; z-index: 2; }
@@ -1015,3 +1016,14 @@ header { flex-shrink: 0; }
 /* the board's tools (flip the board, the time limit) and leaving the session: icons, their names as tooltips */
 #flash .tool > span, #puzzles .tool > span, #runBar .tool > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .run-exit { font-size: 16px; line-height: 1; padding: 6px 8px; }
+
+/* the board's size, chosen by the player (app.js sizeBoard): board and frame grow together, and on a wide screen
+   the panel keeps at least 300px on the right while the empty left column gives way */
+@media (min-width: 721px) {
+  #flash.sized > .pz-board, #puzzles.sized > .pz-board { width: var(--board-w) !important; max-width: none !important; min-width: 0 !important; }
+}
+@media (min-width: 1200px) {
+  #flash:has(> .pz-board), #puzzles:has(> .pz-board) { grid-template-columns: minmax(0, 1fr) auto minmax(300px, 1fr); }
+}
+@media (max-width: 720px) { [data-size] { display: none !important; } }
+.tool:disabled { opacity: .4; cursor: default; }
