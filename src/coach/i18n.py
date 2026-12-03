@@ -326,9 +326,9 @@ HE_STRINGS = {
     "mission.missed": "לא הפעם: זה קרה שוב במסע {move}. ממשיכים לנסות.",
 
     # personal puzzles
-    "pz.prompt.theirs": "שיחקת כאן {played}. עכשיו אתה היריב: איך מענישים את זה?",
-    "pz.prompt.mine": "מה היית משחק כאן?",
-    "pz.prompt.chance": "במשחק הזה היה לך כאן מסע מנצח. מצא אותו.", "pz.prompt.hold": "כאן רק מסע אחד מחזיק. מצא אותו.",
+    "pz.prompt.theirs": "שיחקת {played}. עכשיו אתה היריב: הענש את זה",
+    "pz.prompt.mine": "מצא את המסע הטוב",
+    "pz.prompt.chance": "מצא את המסע המנצח", "pz.prompt.hold": "מצא את המסע היחיד שמחזיק",
     "pz.chance": "הזדמנות מהמשחקים שלך",
     "pz.source.today": "מהמשחק שלך היום",
     "pat.mate.quiet": "מסע שקט שמאיים במט",
@@ -664,9 +664,9 @@ EN_STRINGS = {
     "mission.done": "Done! It didn't happen this game.",
     "mission.missed": "Not this time: it happened again on move {move}. Keep at it.",
 
-    "pz.prompt.theirs": "You played {played} here. Now you're the opponent: how do you punish it?",
-    "pz.prompt.mine": "What would you play here?",
-    "pz.prompt.chance": "You had a winning move here in this game. Find it.", "pz.prompt.hold": "Only one move holds here. Find it.",
+    "pz.prompt.theirs": "You played {played}. Now you're the opponent: punish it",
+    "pz.prompt.mine": "Find the best move",
+    "pz.prompt.chance": "Find the winning move", "pz.prompt.hold": "Find the only move that holds",
     "pz.chance": "A chance from your games",
     "pz.source.today": "From your game today",
     "pat.mate.quiet": "A quiet move that threatens mate",

@@ -896,13 +896,14 @@ a.c-stu:hover { border-color: var(--silver); transform: translateY(-1px); }
 .panel .row > button { min-width: 0; min-height: 44px; font-size: 14.5px; flex: 1 1 140px; }
 .panel .row > .btn { flex-basis: 100%; min-height: 50px; font-size: 16px; }
 .panel #pzRow > span { align-self: center; }
-.steps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--muted); }
-.steps li { display: flex; align-items: center; gap: 6px; }
-.steps li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); flex: none; }
-.steps li.now { color: var(--ink); font-weight: 700; }
-.steps li.now::before { background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 25%, transparent); }
-.steps li.done { color: var(--good); }
-.steps li.done::before { background: var(--good); }
+/* the steps of an exercise as our icons: the one being done lit and named, the done ones in colour, the next ones grey */
+.steps { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--muted); }
+.steps li { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 40px; }
+.steps li img { width: 34px; height: 34px; border-radius: 9px; display: block; opacity: .35; filter: grayscale(1); transition: opacity .2s, filter .2s; }
+.steps li span { display: none; }
+.steps li.done img { opacity: .85; filter: none; }
+.steps li.now img { opacity: 1; filter: none; outline: 2px solid var(--amber); outline-offset: 2px; }
+.steps li.now span { display: block; color: var(--ink); font-weight: 700; white-space: nowrap; }
 .fb-tip { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.45; }
 .fb, .panel .pz-fb { margin: 0; text-align: start !important; border-radius: var(--r-md); padding: 12px 14px; background: var(--panel);
   border: 1px solid var(--line); color: var(--text-2); font-size: 14.5px; line-height: 1.5; width: auto !important; }
@@ -1010,3 +1011,7 @@ header { flex-shrink: 0; }
   box-shadow: inset 0 0 0 2px rgba(150, 82, 12, .85), inset 3px 4px 7px rgba(70, 35, 0, .55), inset -1px -1px 3px rgba(255, 214, 140, .35); }
 #flash > .pz-board.flipped::before, #puzzles > .pz-board.flipped::before { inset: -11.1% -13.5% -19.5% -13.3%; transform: rotate(180deg); }  /* the rooks stay upright */
 #flash > .pz-board.flipped::after, #puzzles > .pz-board.flipped::after { transform: rotate(180deg); }  /* the light stays top left */
+
+/* the board's tools (flip the board, the time limit) and leaving the session: icons, their names as tooltips */
+#flash .tool > span, #puzzles .tool > span, #runBar .tool > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.run-exit { font-size: 16px; line-height: 1; padding: 6px 8px; }

@@ -252,24 +252,12 @@ function gameLine(g, extra = "", tools = "") {
   const side = g.color === "white" || g.color === "black"
     ? `<span class="sp side ${g.color}">${tile(g.color, t(`src_${g.color}`), "xs")}<b>${escapeHtml(t(`src_${g.color}_short`))}</b></span>` : "";
   return `<p class="src">${side}<span class="sp who">${g.outcome ? tile(`res-${g.outcome}`, t(`gm_${g.outcome}`), "xs") : ""}${who}</span>
-    <span class="sp when">${escapeHtml(relTime(g.end_time))}</span>
     ${move ? `<span class="sp mv" title="${escapeHtml(t("src_move", { move }))}">${Sg.svg("pawn")}<b class="num">${escapeHtml(move)}</b></span>` : ""}
     ${extra ? `<span class="sp">${escapeHtml(extra)}</span>` : ""}${tools}${open}</p>`;
 }
 
 // Once answered, the moment in the game is one click away (a new tab, so the round goes on here).
 const revealOpen = (root) => root.querySelector(".src-open")?.removeAttribute("hidden");
-
-// Before solving: what happened last time, or, the first time, that in the game itself it was missed.
-function memoryLine(item, kind) {
-  if (item.safe) return "";
-  const last = item.last;
-  let text;
-  if (!last) text = t(kind === "puzzle" ? "mem_first_pz" : "mem_first");
-  else if (!last.correct) text = t("mem_missed", { when: relTime(last.at) });
-  else text = kind === "puzzle" || !last.ms ? t("mem_solved", { when: relTime(last.at) }) : t("mem_spotted", { when: relTime(last.at), s: secs(last.ms) });
-  return `<p class="memo ${last ? (last.correct ? "was-right" : "was-wrong") : "first"}">${escapeHtml(text)}</p>`;
-}
 
 // The time control as an icon (bullet, blitz, rapid, daily) and its numbers ("1+1", "3", "10+5").
 function timeControlHtml(g) {
@@ -523,9 +511,9 @@ function weekCard(w) {
 function paintRunBar() {
   const n = run.items.length, i = run.i;
   const steps = run.items.map((_, k) => `<i class="${k < i ? "done" : k === i ? "now" : ""}"></i>`).join("");
-  $("runBar").innerHTML = `<div class="run-top">${i ? `<button class="linkish back-step" type="button" data-run="back">← ${escapeHtml(t("step_back"))}</button>` : `<span>${escapeHtml(t("today_label"))}</span>`}
+  $("runBar").innerHTML = `<div class="run-top">${i ? `<button class="linkish back-step" type="button" data-run="back">← ${escapeHtml(t("step_back"))}</button>` : ""}
     <div class="run-steps" aria-hidden="true">${steps}</div>
-    <b class="num">${i + 1}/${n}</b>${timerBtn()}<button class="linkish" type="button" data-run="exit">${escapeHtml(t("today_exit"))}</button></div>`;
+    <b class="num">${i + 1}/${n}</b>${timerBtn()}<button class="linkish run-exit" type="button" data-run="exit" title="${escapeHtml(t("today_exit"))}" aria-label="${escapeHtml(t("today_exit"))}">✕</button></div>`;
 }
 
 function runItem() {
@@ -802,8 +790,10 @@ function fillWhy(box, w) {
 }
 
 // `now` is the step being done; names.length when every step is done.
+const STEP_ICON = { step_find: "puzzle", step_learn: "insight", step_see: "threat", step_threat: "capture", step_defend: "defense", step_transfer: "insight" };
 function stepsHtml(names, now) {
-  return `<ol class="steps" aria-label="${escapeHtml(t("steps_label"))}">${names.map((n, i) => `<li class="${i < now ? "done" : i === now ? "now" : ""}"${i === now ? ' aria-current="step"' : ""}>${escapeHtml(t(n))}</li>`).join("")}</ol>`;
+  return `<ol class="steps" aria-label="${escapeHtml(t("steps_label"))}">${names.map((n, i) => `<li class="${i < now ? "done" : i === now ? "now" : ""}"${i === now ? ' aria-current="step"' : ""}>
+    <img src="icons/tiles/${STEP_ICON[n] || "puzzle"}.png" alt="" title="${escapeHtml(t(n))}"><span>${escapeHtml(t(n))}</span></li>`).join("")}</ol>`;
 }
 const PZ_STEPS = ["step_find", "step_learn"];
 
@@ -822,10 +812,10 @@ function renderPuzzle() {
   $("puzzles").innerHTML = `
     ${pz.run ? "" : `<p class="muted">${pz.i ? `<button class="linkish back-step" type="button" data-pz="prev">← ${escapeHtml(t("step_back"))}</button> ` : ""}${escapeHtml(t("pz_intro", { due: d.due, total: d.total, learned: d.learned }))}</p>`}
     ${gameLine(p.game, "", `<span class="tools">${flipBtn()}</span>`) || `<p class="src"><span class="tools">${flipBtn()}</span></p>`}
-    <div class="pz-head"><span id="pzFace"></span><div class="bubble"><small>${Sg.svg(Sg.category(p.category))}${escapeHtml(p.name)}</small>${memoryLine(p, "puzzle")}<p class="pz-q">${escapeHtml(p.prompt)}</p></div></div>
+    <div class="pz-head"><span id="pzFace"></span><div class="bubble"><small>${Sg.svg(Sg.category(p.category))}${escapeHtml(p.name)}</small><p class="pz-q">${escapeHtml(p.prompt)}</p></div></div>
     <div class="pz-board${flipCls()}" id="pzBoard">${boardHtml(p)}</div>
     <aside class="panel" id="pzPanel">${whyChip(p)}<div id="pzSteps">${stepsHtml(PZ_STEPS, 0)}</div>
-      <div id="pzFb"><p class="fb-tip">${escapeHtml(t("pz_tip"))}</p></div>
+      <div id="pzFb"></div>
       <div class="row" id="pzRow"><button class="ghost" type="button" data-pz="hint">${escapeHtml(t("hint"))}</button>
         <button class="ghost" type="button" data-pz="skip">${escapeHtml(t("pz_skip"))}</button>
         ${pz.run ? "" : `<span class="muted">${pz.i + 1}/${pz.list.length}</span>`}</div></aside>`;
@@ -1076,7 +1066,7 @@ function renderDrill() {
   const back = fl.run ? "" : `<button class="linkish back-step" type="button" data-fl="prev">← ${escapeHtml(t(fl.i ? "step_back" : "back_progress"))}</button>`;
   const tools = `<span class="tools">${fl.run ? "" : timerBtn()}${flipBtn()}</span>`;
   $("flash").innerHTML = `<div class="fl-top">${back}${fl.run ? "" : `<span class="muted">${fl.i + 1}/${fl.drills.length}</span>`}${showMs ? `<div class="fl-timer" style="--pace:${showMs}ms"></div>` : ""}</div>
-    ${gameLine(dr.game, "", tools) || `<p class="src">${tools}</p>`}${memoryLine(dr, "drill")}
+    ${gameLine(dr.game, "", tools) || `<p class="src">${tools}</p>`}
     <p class="fl-q" id="flQ">${escapeHtml(t(turn === "white" ? "flash_q_white" : "flash_q_black"))}</p>
     <div class="pz-board fl-board${flipCls()}" id="flBoard">${flashBoard(dr)}</div>
     <aside class="panel" id="flPanel">${whyChip(dr)}<div id="flSteps"></div>
@@ -1104,7 +1094,7 @@ function answerDrill(sq, saidSafe = false) {
   const res = `<b class="fl-res">${escapeHtml(correct ? t("flash_right", { s: secs(ms) }) : t(saidSafe ? "flash_not_safe" : "flash_wrong"))}</b>`;
   if (!dr.punish?.length) return judgeThreat(null, res);  // an older analysis: straight to the shape
   fl.stage = "threat";
-  $("flQ").textContent = `${t("flash_threat_q")} ${t("flash_move_hint")}`;
+  $("flQ").textContent = t("flash_threat_q");
   $("flFb").innerHTML = `<div class="pz-fb ${correct ? "good" : ""}">${res}</div><div class="row">${flBtn("show-threat", "flash_show", "ghost")}</div>`;
 }
 
@@ -1161,7 +1151,7 @@ function startDefend() {
   const dr = fl.drills[fl.i];
   fl.stage = "defend";
   fl.sel = null;
-  $("flQ").textContent = `${t("flash_defend_q", { move: dr.played.san })} ${t("flash_move_hint")}`;
+  $("flQ").textContent = t("flash_defend_q", { move: dr.played.san });
   $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before, arrows: [{ ...dr.played, kind: "mine" }] });
   $("flFb").innerHTML = `<div class="row">${flBtn("show-defend", "flash_show", "ghost")}</div>`;
 }
@@ -1302,7 +1292,7 @@ function setPace(ms) {
   if (run) paintRunBar();
   document.querySelectorAll("[data-timer]").forEach((b) => { b.outerHTML = timerBtn(); });
 }
-const timerBtn = () => `<button class="tool${showMs ? " on" : ""}" type="button" data-timer>${Sg.svg("bolt")}<span>${escapeHtml(showMs ? t("timer_on", { s: showMs / 1000 }) : t("timer_off"))}</span></button>`;
+const timerBtn = () => `<button class="tool${showMs ? " on" : ""}" type="button" data-timer title="${escapeHtml(t(showMs ? "timer_on" : "timer_off", { s: showMs / 1000 }))}">${Sg.svg("bolt")}<span>${escapeHtml(showMs ? t("timer_on", { s: showMs / 1000 }) : t("timer_off"))}</span></button>`;
 document.addEventListener("click", (e) => { if (e.target.closest("[data-timer]")) setPace(showMs ? 0 : 10000); });
 
 // --- 7. play from the other side: the board turns round (the pieces stay upright as it spins) ---

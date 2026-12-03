@@ -21,7 +21,7 @@ def test_an_allowed_mistake_asks_for_the_opponents_punishment():
     assert p["id"] == "700000-6" and p["kind"] == "theirs" and p["orientation"] == "black"
     assert p["fen"].split()[1] == "w"  # after the player's Nf6, the opponent moves
     assert p["answer"] == {"san": "Ng5", "from": "f3", "to": "g5", "promotion": None}
-    assert p["prompt"] == "You played Nf6 here. Now you're the opponent: how do you punish it?"
+    assert p["prompt"] == "You played Nf6. Now you're the opponent: punish it"
     # The hint is worked out from the answer on the board: Ng5 is quiet, and the f7 pawn it hits is defended
     # by the king, so it is not called an attack.
     assert p["hint"] == "Not a check and not a capture: look for a quiet move with the knight."
@@ -30,7 +30,7 @@ def test_an_allowed_mistake_asks_for_the_opponents_punishment():
 
 def test_a_missed_move_asks_for_the_move_that_held():
     p = puzzle_from({"game_id": "700000", "end_time": 0}, lesson("missed:forcing"), i18n.HE, now=10)
-    assert p["kind"] == "mine" and p["answer"]["san"] == "Bc5" and p["prompt"] == "מה היית משחק כאן?"
+    assert p["kind"] == "mine" and p["answer"]["san"] == "Bc5" and p["prompt"] == "מצא את המסע הטוב"
 
 
 def test_a_position_with_two_good_answers_is_not_a_puzzle():

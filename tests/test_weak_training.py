@@ -23,7 +23,7 @@ def test_a_missed_chance_is_a_puzzle_and_a_found_one_is_not(tmp_path):
     save(tmp_path, "600001", [chance(30, FORK, "Nc7+", ["fork", "endgame_tactic"]), chance(40, PIN, "Bb5", ["pin"], found=True)])
     [p] = PuzzleBook(tmp_path, "roey").all(i18n.EN, now=1)
     assert p["id"] == "600001-c30" and p["answer"]["san"] == "Nc7+" and p["name"] == "Fork"
-    assert p["category"] == "chance:fork" and p["prompt"] == "You had a winning move here in this game. Find it."
+    assert p["category"] == "chance:fork" and p["prompt"] == "Find the winning move"
 
 
 def test_a_lesson_at_the_same_move_is_asked_once_and_carries_the_themes(tmp_path):
