@@ -350,9 +350,9 @@ function applyLang() {
 }
 
 // The board's colours (Settings): applied at once and kept in this browser.
-const BOARD_THEMES = ["navy", "walnut", "honey"];
+const BOARD_THEMES = ["cobalt", "orchard", "inktide", "cocoa", "garnet", "teal", "navy", "walnut", "honey"];
 function applyBoardTheme(name) {
-  const theme = BOARD_THEMES.includes(name) ? name : "navy";
+  const theme = BOARD_THEMES.includes(name) ? name : "cobalt";  // Cobalt unless the player chose another
   document.documentElement.dataset.board = theme;
   document.querySelectorAll("[data-board-theme]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.boardTheme === theme)));
 }

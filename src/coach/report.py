@@ -18,8 +18,8 @@ from . import i18n
 
 # The coach's own neutral board, so the page reads the same whatever board theme the player uses on chess.com.
 BOARD_COLORS = {
-    "square light": "#D8D2C7",
-    "square dark": "#34425C",
+    "square light": "#ECE7D8",
+    "square dark": "#5F72A0",
     "margin": "#00000000",
     "coord": "#899298",
 }
@@ -67,11 +67,11 @@ h1{font:800 clamp(24px,4.4vw,32px)/1.2 var(--f-head);letter-spacing:-.4px;margin
 .rboard{border:8px solid transparent;border-radius:14px;background:linear-gradient(145deg,#465875 0%,#263851 35%,#142139 100%) border-box;
 box-shadow:inset 0 2px 3px rgba(255,255,255,.2),inset 0 -3px 5px rgba(0,0,0,.35),0 3px 6px rgba(60,45,20,.14),0 12px 26px rgba(60,45,20,.12);outline:1px solid #61718A;outline-offset:-1px;
 position:relative;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));aspect-ratio:1;border-radius:8px;overflow:hidden;direction:ltr}
-.rboard .sq{position:relative;min-width:0;min-height:0}.rboard .sq.l{background:#D8D2C7}.rboard .sq.d{background:#34425C}
+.rboard .sq{position:relative;min-width:0;min-height:0}.rboard .sq.l{background:#ECE7D8}.rboard .sq.d{background:#5F72A0}
 .rboard .sq img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
 .rboard .rk,.rboard .fl{position:absolute;font:600 10px/1 var(--f-body);opacity:.75;pointer-events:none}
 .rboard .rk{top:3px;left:3px}.rboard .fl{bottom:2px;right:3px}
-.rboard .sq.l .rk,.rboard .sq.l .fl{color:#34425C}.rboard .sq.d .rk,.rboard .sq.d .fl{color:#D8D2C7}
+.rboard .sq.l .rk,.rboard .sq.l .fl{color:#5F72A0}.rboard .sq.d .rk,.rboard .sq.d .fl{color:#ECE7D8}
 .rboard .arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .legend{display:flex;gap:16px;font-size:12.5px;color:var(--muted);margin-top:8px}
 .legend i{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-inline-end:6px}

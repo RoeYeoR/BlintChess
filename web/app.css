@@ -1038,8 +1038,15 @@ header { flex-shrink: 0; }
 @media (max-width: 720px) { [data-size] { display: none !important; } }
 .tool:disabled { opacity: .4; cursor: default; }
 
-/* ---------- the board's colours, chosen in Settings (palettes from GPT: docs/design/board-colors) ---------- */
-:root { --sq-l: #D8D2C7; --sq-d: #34425C; }
+/* ---------- the board's colours, chosen in Settings. Cobalt is the default; the six strong ones keep 3.3-4.3:1
+   between the squares (docs/design/boards-strong-sketch.png) ---------- */
+:root { --sq-l: #ECE7D8; --sq-d: #5F72A0; }
+:root[data-board="orchard"] { --sq-l: #EEEBD0; --sq-d: #6B8A4A; }
+:root[data-board="inktide"] { --sq-l: #E4ECEF; --sq-d: #5D7A90; }
+:root[data-board="cocoa"] { --sq-l: #F0DDBC; --sq-d: #9C6A3E; }
+:root[data-board="garnet"] { --sq-l: #EFE3D8; --sq-d: #94576E; }
+:root[data-board="teal"] { --sq-l: #E2EEE7; --sq-d: #4F7F79; }
+:root[data-board="navy"] { --sq-l: #D8D2C7; --sq-d: #34425C; }
 :root[data-board="walnut"] { --sq-l: #BEA987; --sq-d: #75695D; }
 :root[data-board="honey"] { --sq-l: #C9B79B; --sq-d: #6B7180; }
 form .field > .lbl { font-weight: 600; }
