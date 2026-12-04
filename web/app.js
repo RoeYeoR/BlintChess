@@ -1246,7 +1246,7 @@ function pickMove(sq) {
   if (own(pieces[sq]) || !fl.sel) {
     fl.sel = own(pieces[sq]) && fl.sel !== sq ? sq : null;
     $("flBoard").innerHTML = fl.stage === "defend"
-      ? flashBoard(dr, { fen, sel: fl.sel, arrows: [{ ...dr.played, kind: "mine" }] })
+      ? flashBoard(dr, { fen, sel: fl.sel })
       : flashBoard(dr, { ring: dr.danger, sel: fl.sel });
     if (fl.sel) markTargets($("flBoard"), "fsq", (fl.stage === "defend" ? dr.legal_before : dr.legal)?.[fl.sel]);
     return;
@@ -1263,7 +1263,6 @@ function judgeThreat(move, head = null) {
   if (dr.punish?.length) fl.cur.threat = ok;
   fl.stage = "shape";
   const arrows = [{ ...dr.killer, kind: "punish" }];
-  if (move && !ok) arrows.push({ ...asMove(move), kind: "mine" });
   $("flBoard").innerHTML = flashBoard(dr, { kernel: true, ring: dr.danger, arrows });
   setIb("flQ", { head: dr.name, task: ctaTask(dr.defend && dr.before && dr.played ? "defend" : drillNext()), hint: t("ib_red_arrow") });
   if (fl.run) paintRunBar();
@@ -1281,7 +1280,7 @@ function startDefend() {
   fl.stage = "defend";
   fl.sel = null;
   setIb("flQ", { head: t("flash_defend_head"), task: t("flash_defend_task"), hint: t("flash_defend_hint", { move: dr.played.san }) });
-  $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before, arrows: [{ ...dr.played, kind: "mine" }] });
+  $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before });  // the pieces only: no arrow for the move played
   $("flFb").innerHTML = `<div class="row">${flBtn("show-defend", "flash_show", "ghost")}</div>`;
 }
 
@@ -1291,7 +1290,7 @@ function judgeDefend(move) {
   fl.cur.defend = ok;
   fl.stage = "done";
   const good = ok ? asMove(move) : dr.defend.best;
-  $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before, arrows: [{ ...dr.played, kind: "punish" }, { ...good, kind: "good" }] });
+  $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before, arrows: [{ ...good, kind: "good" }] });  // one arrow: the move that holds
   setIb("flQ", { head: dr.name, task: ctaTask(drillNext()), hint: t("ib_compare_hint") });
   $("flFb").innerHTML = `<div class="pz-fb ${ok ? "good" : ""}"><b class="fl-res">${escapeHtml(ok ? t("flash_defend_right") : t("flash_defend_wrong", { move: dr.defend.best.san }))}</b></div>
     <div class="row">${afterDrill()}</div>`;
