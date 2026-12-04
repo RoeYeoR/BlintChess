@@ -1105,3 +1105,7 @@ dialog.sheet .row { display: flex; gap: 10px; flex-wrap: wrap; }
 /* a toast with one action (Undo) */
 .toast button { font: 700 14.5px/1 var(--f-body); color: var(--gold); background: none; border: 0; padding: 4px 2px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .run-steps .seg i { transition: none; } }
+
+/* no visible scrollbar anywhere: the page still scrolls (wheel, touch, keys), the bar itself is not drawn */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }

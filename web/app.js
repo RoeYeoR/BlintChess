@@ -1455,8 +1455,9 @@ function sizeBoard() {
     const cs = getComputedStyle(sec), pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
     const room = wide ? sec.clientWidth - pad - 2 * (BOARD.panel + BOARD.gap) : sec.clientWidth - pad;
     const top = el.getBoundingClientRect().top + scrollY;
-    const fitH = innerHeight - top - 16;  // the whole object in view
-    const maxW = Math.max(base * BOARD.min, Math.min(room, Math.max(base * BOARD.def, fitH)));
+    // the whole board in view, never taller than the screen: the frame (drawn outside the box) and a margin below
+    const fitH = innerHeight - top - 6 - parseFloat(cs.paddingBottom) - 16;
+    const maxW = Math.max(base * BOARD.min, Math.min(room, fitH));
     const lo = BOARD.min, hi = Math.max(lo, maxW / base);
     const scale = Math.min(hi, Math.max(lo, boardScale));
     boardLimits = { scale, lo, hi };
