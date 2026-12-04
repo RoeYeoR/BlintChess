@@ -942,6 +942,10 @@ function ibHtml({ head = "", task = "", hint = "", icon = "" } = {}) {
 }
 function setIb(id, o) { const el = $(id); if (el) el.innerHTML = ibHtml(o); }
 const sideHead = (fen) => t(fen.split(" ")[1] === "w" ? "ib_white" : "ib_black");
+// Once a position is answered, the task line names the next step, the same step as the panel's main button.
+const flNextKind = () => (!fl.run && fl.i === fl.drills.length - 1 ? "finish" : "next");  // what flNext() shows
+const drillNext = () => (fl.drills[fl.i].transfer ? "transfer" : flNextKind());  // what afterDrill() shows
+const ctaTask = (kind) => t(`ib_go_${kind}`);
 
 function sideToMove(p) {
   return p.fen.split(" ")[1] === "w" ? "w" : "b";
@@ -997,7 +1001,7 @@ async function attempt(from, to) {
   if (schedule?.mastery) $("pzFb").firstElementChild.insertAdjacentHTML("beforeend", masteryHtml(schedule.mastery));
   if (schedule?.theme) $("pzFb").firstElementChild.insertAdjacentHTML("beforeend", themeHtml(schedule.theme));
   $("pzSteps").innerHTML = stepsHtml(PZ_STEPS, 1);
-  setIb("pzQ", { head: p.name, task: t("ib_follow"), hint: t("pz_after"), icon: Sg.svg(Sg.category(p.category)) });  // answered: now what to look at
+  setIb("pzQ", { head: p.name, task: ctaTask("next"), hint: t("pz_after"), icon: Sg.svg(Sg.category(p.category)) });  // answered: now what to look at
   if (pz.run) paintRunBar();
   if (right) goldBurst($("pzFb").firstElementChild);
   // Why the answer works, a few moves into the engine's line.
@@ -1226,7 +1230,7 @@ function judgeSafe(sq, correct, ms) {
   const dr = fl.drills[fl.i];
   fl.stage = "done";
   $("flBoard").innerHTML = flashBoard(dr, { covered: dr.lure, tapped: sq });
-  setIb("flQ", { head: dr.name });
+  setIb("flQ", { head: dr.name, task: ctaTask(flNextKind()) });
   if (fl.run) paintRunBar();
   $("flFb").innerHTML = `<div class="pz-fb ${correct ? "good" : ""}"><b class="fl-res">${escapeHtml(correct ? t("flash_safe_right", { s: secs(ms) }) : t("flash_safe_wrong"))}</b>
       <p class="fl-name">${escapeHtml(dr.name)}</p><span class="muted">${escapeHtml(dr.source)}</span></div>
@@ -1261,7 +1265,7 @@ function judgeThreat(move, head = null) {
   const arrows = [{ ...dr.killer, kind: "punish" }];
   if (move && !ok) arrows.push({ ...asMove(move), kind: "mine" });
   $("flBoard").innerHTML = flashBoard(dr, { kernel: true, ring: dr.danger, arrows });
-  setIb("flQ", { head: dr.name, task: t("ib_follow") });
+  setIb("flQ", { head: dr.name, task: ctaTask(dr.defend && dr.before && dr.played ? "defend" : drillNext()), hint: t("ib_red_arrow") });
   if (fl.run) paintRunBar();
   head ??= `<b class="fl-res">${escapeHtml(ok ? t("flash_threat_right", { move: dr.killer.san }) : t("flash_threat_wrong", { move: dr.killer.san }))}</b>`;
   const more = dr.defend && dr.before && dr.played;
@@ -1288,7 +1292,7 @@ function judgeDefend(move) {
   fl.stage = "done";
   const good = ok ? asMove(move) : dr.defend.best;
   $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before, arrows: [{ ...dr.played, kind: "punish" }, { ...good, kind: "good" }] });
-  setIb("flQ", { head: dr.name, task: t("ib_compare"), hint: t("ib_compare_hint") });
+  setIb("flQ", { head: dr.name, task: ctaTask(drillNext()), hint: t("ib_compare_hint") });
   $("flFb").innerHTML = `<div class="pz-fb ${ok ? "good" : ""}"><b class="fl-res">${escapeHtml(ok ? t("flash_defend_right") : t("flash_defend_wrong", { move: dr.defend.best.san }))}</b></div>
     <div class="row">${afterDrill()}</div>`;
   if (!dr.transfer) completeDrill();
@@ -1318,7 +1322,7 @@ function judgeTransfer(sq) {
   const board = $("flBoard");
   board.classList.remove("gone");
   board.innerHTML = flashBoard(tr, { ring: tr.danger, tapped: sq, arrows: [{ ...tr.killer, kind: "punish" }] });
-  setIb("flQ", { head: dr.name, task: t("ib_follow") });
+  setIb("flQ", { head: dr.name, task: ctaTask(flNextKind()), hint: t("ib_red_arrow") });
   $("flFb").innerHTML = `<div class="pz-fb ${ok ? "good" : ""}"><b class="fl-res">${escapeHtml(ok ? t("flash_transfer_right", { move: tr.killer.san }) : t("flash_transfer_wrong", { move: tr.killer.san }))}</b>
       <p class="fl-name">${escapeHtml(dr.name)}</p><span class="muted">${escapeHtml(t("flash_transfer_source", { r: tr.rating }))}</span></div>
     <div class="row">${flNext()}</div>`;

@@ -994,13 +994,13 @@ header { flex-shrink: 0; }
 .why-chip.weak { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: color-mix(in srgb, var(--bad) 6%, #fff); }
 
 /* ---------- the training board: the squares with softly rounded corners in a thin navy enamel frame (GPT's
-   "navy enamel" direction, drawn in CSS so it stays crisp at every size and is the same on every board): a fine gold
-   pinstripe against the squares, then a narrow matte navy rail. Flat on the paper: no shadow. The frame is drawn
+   "navy enamel" direction, drawn in CSS so it stays crisp at every size and is the same on every board): a narrow
+   matte navy rail right against the squares, no gold line. Flat on the paper: no shadow. The frame is drawn
    outside the board's box (box-shadow), so the squares, the arrows and dragging keep their sizes and the board stays
    on the page's centre line. ---------- */
 #flash > .pz-board, #puzzles > .pz-board { --enamel: #1C2B45; --pin: 1px; --rail: 5px;
   overflow: hidden; border: 0; outline: 0; background: none; border-radius: clamp(8px, 1.8%, 14px);
-  box-shadow: 0 0 0 var(--pin) #E89A20, 0 0 0 calc(var(--pin) + var(--rail)) var(--enamel);
+  box-shadow: 0 0 0 calc(var(--pin) + var(--rail)) var(--enamel);
   margin-top: calc(14px + var(--pin) + var(--rail)); }
 
 /* the board's tools (flip the board, the time limit) and leaving the session: icons, their names as tooltips */
