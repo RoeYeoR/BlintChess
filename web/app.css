@@ -1024,9 +1024,21 @@ header { flex-shrink: 0; }
 @media (min-width: 721px) {
   #flash.sized > .pz-board, #puzzles.sized > .pz-board { width: var(--board-w) !important; max-width: none !important; min-width: 0 !important; }
 }
+/* The board on the page's centre line, always (GPT/our research: Lichess and Chessable centre the board between two
+   side columns). The two side columns are equal, at least the panel's width each, so the board sits exactly in the
+   middle at any width and any size the player picks, and grows or shrinks by the same amount on both sides; the
+   stage spans the page (no fixed max width), and the board gives way before the symmetry does (app.js sizeBoard).
+   What is above the board is centred on the same line; the panel starts level with the board's top. */
 @media (min-width: 1200px) {
-  #flash:has(> .pz-board), #puzzles:has(> .pz-board) { grid-template-columns: minmax(0, 1fr) auto minmax(300px, 1fr); }
+  #flash:has(> .pz-board), #puzzles:has(> .pz-board) { --side: 300px; max-width: none;
+    grid-template-columns: minmax(var(--side), 1fr) auto minmax(var(--side), 1fr); padding-inline: 24px; }
+  /* level with the frame's top rail: in the board's box, drawn at .70 and 3.2% low, the rail's top is 13.3% down */
+  #puzzles:has(> .pz-board) > .panel, #flash:has(> .pz-board) > .panel { align-self: start; margin-top: calc(var(--board-w, 480px) * .133); }
+  #flash:has(> .pz-board) > :not(.pz-board):not(.panel), #puzzles:has(> .pz-board) > :not(.pz-board):not(.panel) { justify-self: center; text-align: center; }
 }
+/* inside the panel: the step icons and the buttons centred in it; the feedback text stays aligned to its start */
+.panel .steps { justify-content: center; }
+.panel .row, .panel #pzRow { justify-content: center; }
 @media (max-width: 720px) { [data-size] { display: none !important; } }
 .tool:disabled { opacity: .4; cursor: default; }
 

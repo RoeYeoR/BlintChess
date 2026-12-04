@@ -1354,7 +1354,9 @@ function sizeBoard() {
     const base = el.offsetWidth;  // the layout's own size, as before
     if (!base) continue;
     const wide = innerWidth >= 1200;
-    const room = wide ? sec.clientWidth - BOARD.panel - 2 * BOARD.gap : sec.clientWidth;
+    // on a wide screen the board stays centred between two equal side columns, each at least the panel's width
+    const cs = getComputedStyle(sec), pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+    const room = wide ? sec.clientWidth - pad - 2 * (BOARD.panel + BOARD.gap) : sec.clientWidth - pad;
     const top = el.getBoundingClientRect().top + scrollY;
     const fitH = innerHeight - top - 16;  // the whole object in view
     const maxW = Math.max(base * BOARD.min, Math.min(room, Math.max(base * BOARD.def, fitH)));
