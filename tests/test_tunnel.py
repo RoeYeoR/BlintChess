@@ -44,9 +44,9 @@ def test_the_apps_files_are_revalidated_so_updates_arrive_at_once():
     from fastapi.testclient import TestClient
     from coach import server
     c = TestClient(server.app)
-    for path in ("/", "/app.js", "/app.css"):
-        assert c.get(path).headers.get("cache-control") == "no-cache", path
-    assert "no-cache" not in c.get("/pieces/wK.png").headers.get("cache-control", "")  # pictures may stay cached
+    for path in ("/", "/app.js", "/app.css", "/pieces/wK.png", "/icons/crepe-frame.webp"):
+        assert c.get(path).headers.get("cache-control") == "no-cache", path  # pictures too: a redrawn one shows at once
+    assert "no-cache" not in c.get("/fonts/assistant-latin.woff2").headers.get("cache-control", "")  # the fonts never change
 
 
 def test_a_game_review_has_no_link_out_to_chess_com_or_lichess():

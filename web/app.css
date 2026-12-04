@@ -1012,7 +1012,7 @@ header { flex-shrink: 0; }
 #flash > .pz-board::before, #puzzles > .pz-board::before { content: ""; position: absolute; inset: -7%; z-index: -1;
   pointer-events: none; background: linear-gradient(160deg, color-mix(in srgb, var(--slab) 85%, #fff), var(--slab) 45%); }
 #flash > .pz-board::after, #puzzles > .pz-board::after { content: ""; position: absolute; inset: -25.06% -18.36% -15.99% -18.58%;
-  z-index: 3; pointer-events: none; background: url("icons/crepe-frame.webp") center / 100% 100% no-repeat; }
+  z-index: 3; pointer-events: none; background: url("icons/crepe-frame.webp?v=whole-discs") center / 100% 100% no-repeat; }
 #flash > .pz-board.flipped::after, #puzzles > .pz-board.flipped::after { inset: -15.99% -18.58% -25.06% -18.36%; transform: rotate(180deg); }  /* the rooks stay upright */
 
 /* the board's tools (flip the board, the time limit) and leaving the session: icons, their names as tooltips */
