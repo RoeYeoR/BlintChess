@@ -536,12 +536,85 @@ function weekCard(w) {
       <p class="muted">${escapeHtml(w.n ? t("week_progress", { right: w.right, n: w.n }) : t("week_start"))}</p></div></section>`;
 }
 
+// The run's bar: Previous, one segment per position (its state in shape as well as colour: correct, wrong,
+// skipped, now), Skip (Next once the position is answered), the count, the timer and Exit. Every segment
+// is a button: the player may go to any position at any time, and a jump can always be undone.
+function runState(k) {
+  const r = run.results[k];
+  return k === run.i ? "now" : !r ? "" : r.skipped ? "skip" : r.correct ? "done" : "wrong";
+}
 function paintRunBar() {
-  const n = run.items.length, i = run.i;
-  const steps = run.items.map((_, k) => `<i class="${k < i ? "done" : k === i ? "now" : ""}"></i>`).join("");
-  $("runBar").innerHTML = `<div class="run-top">${i ? `<button class="linkish back-step" type="button" data-run="back">← ${escapeHtml(t("step_back"))}</button>` : ""}
-    <div class="run-steps" aria-hidden="true">${steps}</div>
+  const n = run.items.length, i = run.i, rtl = document.documentElement.dir === "rtl";
+  const steps = run.items.map((_, k) => {
+    const st = runState(k);
+    const label = `${t("seg_go", { n: k + 1 })}${st ? ` · ${t(`seg_${st}`)}` : ""}`;
+    return `<button type="button" class="seg ${st}" data-go="${k}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${k === i ? ' aria-current="step"' : ""}><i></i></button>`;
+  }).join("");
+  const answered = !!runOutcome();
+  $("runBar").innerHTML = `<div class="run-top">
+    <button class="run-nav" type="button" data-run="back"${i ? "" : " disabled"}><span aria-hidden="true">${rtl ? "→" : "←"}</span> ${escapeHtml(t("step_back"))}</button>
+    <div class="run-steps">${steps}</div>
+    <button class="run-nav" type="button" data-run="skip">${escapeHtml(t(answered ? "run_next" : "run_skip"))} <span aria-hidden="true">${rtl ? "←" : "→"}</span></button>
     <b class="num">${i + 1}/${n}</b>${timerBtn()}<button class="linkish run-exit" type="button" data-run="exit" title="${escapeHtml(t("today_exit"))}" aria-label="${escapeHtml(t("today_exit"))}">✕</button></div>`;
+}
+
+// Whether the position on screen has been answered (and how), so leaving it keeps that answer.
+function runOutcome() {
+  const it = run?.items[run.i];
+  if (!it) return null;
+  if (it.kind === "puzzle") return pz?.solved ? { correct: pz.right > 0 } : null;
+  return fl?.cur ? { correct: !!fl.cur.correct } : null;
+}
+
+function runGo(k) {
+  if (!run || k < 0 || k >= run.items.length || k === run.i) return;
+  keepOutcome();
+  clearTimeout(fl?.timer);
+  run.i = k;
+  runItem();
+}
+
+// An answered position keeps its answer when the player moves on (a drill's answer is sent then).
+function keepOutcome() {
+  const out = runOutcome();
+  if (!out) return;
+  if (run.items[run.i].kind === "drill") completeDrill();
+  run.results[run.i] = { kind: run.items[run.i].kind, correct: out.correct };
+}
+
+// Skip: a skipped position is not a wrong one. It stays in the bar, so the player can come back to it.
+function runSkip() {
+  if (!run) return;
+  const at = run.i;
+  if (runOutcome()) keepOutcome();
+  else {
+    run.results[at] = { kind: run.items[at].kind, skipped: true };
+    if (at < run.items.length - 1) toast(t("run_skipped"), { label: t("undo"), act: () => { if (run) { delete run.results[at]; runGo(at); } } });
+  }
+  clearTimeout(fl?.timer);
+  if (at + 1 < run.items.length) { run.i = at + 1; return runItem(); }
+  finishRun();
+}
+
+// Leaving with positions still open asks first; the answers given so far are already saved.
+function runExit() {
+  const open = !!run && (!runOutcome() || run.items.some((_, k) => k !== run.i && (!run.results[k] || run.results[k].skipped)));
+  if (!open) { run = null; clearTimeout(fl?.timer); return go("#/today"); }
+  const d = document.createElement("dialog");
+  d.className = "sheet";
+  d.innerHTML = `<h2>${escapeHtml(t("run_leave_title"))}</h2><p>${escapeHtml(t("run_leave_body"))}</p>
+    <div class="row"><button class="btn" type="button" value="keep">${escapeHtml(t("run_keep"))}</button>
+    <button class="ghost" type="button" value="leave">${escapeHtml(t("run_leave"))}</button></div>`;
+  document.body.append(d);
+  d.addEventListener("click", (e) => {
+    const v = e.target.closest("button")?.value;
+    if (!v && e.target !== d) return;
+    d.close(); d.remove();
+    if (v === "leave") { run = null; clearTimeout(fl?.timer); go("#/today"); }
+  });
+  d.addEventListener("close", () => d.remove());
+  d.showModal();
+  d.querySelector(".btn").focus();
 }
 
 function runItem() {
@@ -562,15 +635,16 @@ function runItem() {
 
 function runNext(correct) {
   if (!run) return;
-  run.results.push({ kind: run.items[run.i].kind, correct: !!correct });
-  run.i += 1;
-  if (run.i < run.items.length) return runItem();
+  run.results[run.i] = { kind: run.items[run.i].kind, correct: !!correct };
+  // on to the next position further along that is not answered yet (a skipped one counts as open)
+  const next = run.items.findIndex((_, k) => k > run.i && (!run.results[k] || run.results[k].skipped));
+  if (next > -1) { run.i = next; return runItem(); }
   finishRun();
 }
 
 function finishRun() {
   store.set({ runDay: dayKey() });
-  const n = run.results.length, right = run.results.filter((r) => r.correct).length;
+  const n = run.items.length, right = run.results.filter((r) => r?.correct).length;
   run = null;
   clearTimeout(fl?.timer);
   $("runBar").hidden = true;
@@ -585,8 +659,19 @@ function finishRun() {
 }
 
 $("runBar").addEventListener("click", (e) => {
-  if (e.target.closest("[data-run=exit]")) { run = null; clearTimeout(fl?.timer); go("#/today"); }
-  if (e.target.closest("[data-run=back]") && run?.i > 0) { clearTimeout(fl?.timer); run.i -= 1; run.results.length = Math.min(run.results.length, run.i); runItem(); }
+  if (e.target.closest("[data-run=exit]")) runExit();
+  if (e.target.closest("[data-run=back]") && run?.i > 0) runGo(run.i - 1);
+  if (e.target.closest("[data-run=skip]")) runSkip();
+  const seg = e.target.closest("[data-go]");
+  if (seg) runGo(+seg.dataset.go);
+});
+// ← and → move between positions (mirrored in Hebrew), unless a field or a dialog has the keys.
+document.addEventListener("keydown", (e) => {
+  if (!run || $("runBar").hidden || !["ArrowLeft", "ArrowRight"].includes(e.key) || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable], dialog")) return;
+  const fwd = (e.key === "ArrowRight") !== (document.documentElement.dir === "rtl");
+  e.preventDefault();
+  if (fwd) runSkip(); else if (run.i > 0) runGo(run.i - 1);
 });
 $("todayBtn").addEventListener("click", () => setView("today"));
 
@@ -840,7 +925,7 @@ function renderPuzzle() {
   $("puzzles").innerHTML = `
     ${pz.run ? "" : `<p class="muted">${pz.i ? `<button class="linkish back-step" type="button" data-pz="prev">← ${escapeHtml(t("step_back"))}</button> ` : ""}${escapeHtml(t("pz_intro", { due: d.due, total: d.total, learned: d.learned }))}</p>`}
     ${gameLine(p.game, "", `<span class="tools">${flipBtn()}${sizeBtns()}</span>`) || `<p class="src"><span class="tools">${flipBtn()}</span></p>`}
-    <div class="pz-head"><span id="pzFace"></span><div class="bubble"><small>${Sg.svg(Sg.category(p.category))}${escapeHtml(p.name)}</small><p class="pz-q">${escapeHtml(p.prompt)}</p></div></div>
+    <div class="pz-head"><span id="pzFace"></span><div class="bubble ib" id="pzQ" role="status" aria-live="polite">${ibHtml({ head: sideHead(p.fen), task: p.prompt, hint: p.name, icon: Sg.svg(Sg.category(p.category)) })}</div></div>
     <div class="pz-board${flipCls()}" id="pzBoard">${boardHtml(p)}</div>
     <aside class="panel" id="pzPanel">${whyChip(p)}<div id="pzSteps">${stepsHtml(PZ_STEPS, 0)}</div>
       <div id="pzFb"></div>
@@ -849,6 +934,14 @@ function renderPuzzle() {
         ${pz.run ? "" : `<span class="muted">${pz.i + 1}/${pz.list.length}</span>`}</div></aside>`;
   $("pzFace").append(blint.set("thinking").el);
 }
+
+// The instruction above a board, each part on its own line: who or what (the header), the task, and a quiet
+// hint only when it helps. The same block on every board, so the player always looks in one place.
+function ibHtml({ head = "", task = "", hint = "", icon = "" } = {}) {
+  return `${head ? `<span class="ib-h">${escapeHtml(head)}</span>` : ""}${task ? `<span class="ib-t">${escapeHtml(task)}</span>` : ""}${hint ? `<span class="ib-x">${icon}${escapeHtml(hint)}</span>` : ""}`;
+}
+function setIb(id, o) { const el = $(id); if (el) el.innerHTML = ibHtml(o); }
+const sideHead = (fen) => t(fen.split(" ")[1] === "w" ? "ib_white" : "ib_black");
 
 function sideToMove(p) {
   return p.fen.split(" ")[1] === "w" ? "w" : "b";
@@ -904,8 +997,8 @@ async function attempt(from, to) {
   if (schedule?.mastery) $("pzFb").firstElementChild.insertAdjacentHTML("beforeend", masteryHtml(schedule.mastery));
   if (schedule?.theme) $("pzFb").firstElementChild.insertAdjacentHTML("beforeend", themeHtml(schedule.theme));
   $("pzSteps").innerHTML = stepsHtml(PZ_STEPS, 1);
-  const q = document.querySelector("#puzzles .pz-q");
-  if (q) q.textContent = t("pz_after");  // the question is answered: now say what to look at
+  setIb("pzQ", { head: p.name, task: t("ib_follow"), hint: t("pz_after"), icon: Sg.svg(Sg.category(p.category)) });  // answered: now what to look at
+  if (pz.run) paintRunBar();
   if (right) goldBurst($("pzFb").firstElementChild);
   // Why the answer works, a few moves into the engine's line.
   fetch(`${SERVER}/api/explain?fen=${encodeURIComponent(p.fen)}&san=${encodeURIComponent(p.answer.san)}&lang=${lang}`)
@@ -957,6 +1050,7 @@ $("puzzles").addEventListener("click", (e) => {
   const act = e.target.closest("[data-pz]")?.dataset.pz;
   const p = pz?.list[pz.i];
   if (act === "hint" && p) { $("pzFb").innerHTML = fbCard({ tone: "info", head: t("hint"), body: p.hint }); e.target.closest("[data-pz]").remove(); blint.set("idle"); }
+  if (act === "skip" && pz?.run && !pz.solved) return runSkip();
   if (act === "skip" || act === "next") nextPuzzle();
   if (act === "more") loadPuzzles();
   if (act === "prev" && pz.i > 0) { pz.i -= 1; renderPuzzle(); }
@@ -1095,7 +1189,7 @@ function renderDrill() {
   const tools = `<span class="tools">${fl.run ? "" : timerBtn()}${flipBtn()}${sizeBtns()}</span>`;
   $("flash").innerHTML = `<div class="fl-top">${back}${fl.run ? "" : `<span class="muted">${fl.i + 1}/${fl.drills.length}</span>`}${showMs ? `<div class="fl-timer" style="--pace:${showMs}ms"></div>` : ""}</div>
     ${gameLine(dr.game, "", tools) || `<p class="src">${tools}</p>`}
-    <p class="fl-q" id="flQ">${escapeHtml(t(turn === "white" ? "flash_q_white" : "flash_q_black"))}</p>
+    <div class="fl-q ib" id="flQ" role="status" aria-live="polite">${ibHtml({ head: sideHead(dr.fen), task: t("flash_task_danger") })}</div>
     <div class="pz-board fl-board${flipCls()}" id="flBoard">${flashBoard(dr)}</div>
     <aside class="panel" id="flPanel">${whyChip(dr)}<div id="flSteps"></div>
       <div id="flFb"><div class="row">${flBtn("safe", "flash_safe", "ghost")}${flBtn("unsure", "flash_unsure", "ghost")}</div></div></aside>`;
@@ -1122,7 +1216,8 @@ function answerDrill(sq, saidSafe = false) {
   const res = `<b class="fl-res">${escapeHtml(correct ? t("flash_right", { s: secs(ms) }) : t(saidSafe ? "flash_not_safe" : "flash_wrong"))}</b>`;
   if (!dr.punish?.length) return judgeThreat(null, res);  // an older analysis: straight to the shape
   fl.stage = "threat";
-  $("flQ").textContent = t("flash_threat_q");
+  setIb("flQ", { head: sideHead(dr.fen), task: t("flash_threat_q") });
+  if (fl.run) paintRunBar();
   $("flFb").innerHTML = `<div class="pz-fb ${correct ? "good" : ""}">${res}</div><div class="row">${flBtn("show-threat", "flash_show", "ghost")}</div>`;
 }
 
@@ -1131,7 +1226,8 @@ function judgeSafe(sq, correct, ms) {
   const dr = fl.drills[fl.i];
   fl.stage = "done";
   $("flBoard").innerHTML = flashBoard(dr, { covered: dr.lure, tapped: sq });
-  $("flQ").textContent = "";
+  setIb("flQ", { head: dr.name });
+  if (fl.run) paintRunBar();
   $("flFb").innerHTML = `<div class="pz-fb ${correct ? "good" : ""}"><b class="fl-res">${escapeHtml(correct ? t("flash_safe_right", { s: secs(ms) }) : t("flash_safe_wrong"))}</b>
       <p class="fl-name">${escapeHtml(dr.name)}</p><span class="muted">${escapeHtml(dr.source)}</span></div>
     <div class="row">${flNext()}</div>`;
@@ -1165,7 +1261,8 @@ function judgeThreat(move, head = null) {
   const arrows = [{ ...dr.killer, kind: "punish" }];
   if (move && !ok) arrows.push({ ...asMove(move), kind: "mine" });
   $("flBoard").innerHTML = flashBoard(dr, { kernel: true, ring: dr.danger, arrows });
-  $("flQ").textContent = "";
+  setIb("flQ", { head: dr.name, task: t("ib_follow") });
+  if (fl.run) paintRunBar();
   head ??= `<b class="fl-res">${escapeHtml(ok ? t("flash_threat_right", { move: dr.killer.san }) : t("flash_threat_wrong", { move: dr.killer.san }))}</b>`;
   const more = dr.defend && dr.before && dr.played;
   $("flFb").innerHTML = `<div class="pz-fb ${ok || (!dr.punish?.length && fl.cur.correct) ? "good" : ""}">${head}
@@ -1179,7 +1276,7 @@ function startDefend() {
   const dr = fl.drills[fl.i];
   fl.stage = "defend";
   fl.sel = null;
-  $("flQ").textContent = t("flash_defend_q", { move: dr.played.san });
+  setIb("flQ", { head: t("flash_defend_head"), task: t("flash_defend_task"), hint: t("flash_defend_hint", { move: dr.played.san }) });
   $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before, arrows: [{ ...dr.played, kind: "mine" }] });
   $("flFb").innerHTML = `<div class="row">${flBtn("show-defend", "flash_show", "ghost")}</div>`;
 }
@@ -1191,7 +1288,7 @@ function judgeDefend(move) {
   fl.stage = "done";
   const good = ok ? asMove(move) : dr.defend.best;
   $("flBoard").innerHTML = flashBoard(dr, { fen: dr.before, arrows: [{ ...dr.played, kind: "punish" }, { ...good, kind: "good" }] });
-  $("flQ").textContent = "";
+  setIb("flQ", { head: dr.name, task: t("ib_compare"), hint: t("ib_compare_hint") });
   $("flFb").innerHTML = `<div class="pz-fb ${ok ? "good" : ""}"><b class="fl-res">${escapeHtml(ok ? t("flash_defend_right") : t("flash_defend_wrong", { move: dr.defend.best.san }))}</b></div>
     <div class="row">${afterDrill()}</div>`;
   if (!dr.transfer) completeDrill();
@@ -1205,7 +1302,7 @@ function startTransfer() {
   fl.stage = "transfer";
   fl.t0 = performance.now();
   const turn = tr.fen.split(" ")[1] === "w" ? "white" : "black";
-  $("flQ").textContent = `${t("flash_transfer_q")} ${t(turn === "white" ? "flash_q_white" : "flash_q_black")}`;
+  setIb("flQ", { head: t(turn === "white" ? "ib_white" : "ib_black"), task: t("flash_task_danger"), hint: t("flash_transfer_q") });
   $("flBoard").innerHTML = flashBoard(tr);
   $("flFb").innerHTML = `<div class="row">${flBtn("show-transfer", "flash_unsure", "ghost")}</div>`;
   clearTimeout(fl.timer);
@@ -1221,7 +1318,7 @@ function judgeTransfer(sq) {
   const board = $("flBoard");
   board.classList.remove("gone");
   board.innerHTML = flashBoard(tr, { ring: tr.danger, tapped: sq, arrows: [{ ...tr.killer, kind: "punish" }] });
-  $("flQ").textContent = "";
+  setIb("flQ", { head: dr.name, task: t("ib_follow") });
   $("flFb").innerHTML = `<div class="pz-fb ${ok ? "good" : ""}"><b class="fl-res">${escapeHtml(ok ? t("flash_transfer_right", { move: tr.killer.san }) : t("flash_transfer_wrong", { move: tr.killer.san }))}</b>
       <p class="fl-name">${escapeHtml(dr.name)}</p><span class="muted">${escapeHtml(t("flash_transfer_source", { r: tr.rating }))}</span></div>
     <div class="row">${flNext()}</div>`;
@@ -1966,14 +2063,22 @@ $("account").addEventListener("click", async (e) => {
   if (key) setTimeout(() => toast(t(key)), 300);
 })();
 
-function toast(text) {
+function toast(text, action = null) {
+  document.querySelectorAll(".toast.act").forEach((o) => o.remove());
   const el = document.createElement("div");
-  el.className = "toast";
+  el.className = `toast${action ? " act" : ""}`;
   el.setAttribute("role", "status");
   el.textContent = text;
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = action.label;
+    b.addEventListener("click", () => { el.remove(); action.act(); });
+    el.append(" · ", b);
+  }
   document.body.append(el);
-  setTimeout(() => el.classList.add("out"), 4200);
-  setTimeout(() => el.remove(), 4800);
+  setTimeout(() => el.classList.add("out"), action ? 5600 : 4200);
+  setTimeout(() => el.remove(), action ? 6200 : 4800);
 }
 
 $("settings").addEventListener("submit", async (e) => {

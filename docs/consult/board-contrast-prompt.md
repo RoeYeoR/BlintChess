@@ -1,0 +1,11 @@
+You are a visual designer for a chess training web app (BlintChess). The app just moved to a light "Warm Paper" UI: page #F6F3EC, white cards, navy ink #17253B, gold accents #F5B642 / #E89A20. The board sits centred on that paper page, inside a decorative frame.
+
+Our first board proposals were too pale: the light and dark squares are too close, so the board looks washed out. The owner wants STRONG contrast between the two square colours, like the palettes chess.com and Lichess offer (for reference: chess.com Green #EEEED2 / #769656, classic Brown #F0D9B5 / #B58863, Lichess Blue #DEE3E6 / #8CA2AD; our old proposals were Sage & Linen #EEEAD9/#7C9A82, Slate Blue #E9E4D6/#6F8AA6, Toasted Crepe #F1E3C6/#B88A5A, Soft Navy #E6E0D2/#55657F — judged too pale).
+
+Constraints:
+- Pieces: we have four sets. The most used: "Crepe & Cocoa" (white pieces = golden-cream crepe with orange-gold shading, black pieces = dark chocolate brown), "Metal" (silver white, dark navy-steel black), "Porcelain & Ink" (white porcelain, black ink), "Ribbon Silver". Both piece colours must stand out on both square colours.
+- Highlights we draw on squares: gold rings/arrows rgba(255,172,66,.85), green #4fc39d for right, red #ef7c6c for punish arrows, last-move tint, legal-move dots. They must stay visible.
+- The board must pop off a warm off-white page (#F6F3EC), so the light square should not melt into the page.
+- Coordinates (rank/file letters) are drawn in the opposite square colour.
+
+Give 6 palettes, each: name, light hex, dark hex, the luminance contrast ratio between them (compute it; aim roughly 2.2:1–3.5:1 like the chess.com Green ~2.6:1 — strong but not harsh), contrast of light square vs the page #F6F3EC, which piece sets it suits best, and one line of character. Include at least: a green (chess.com-like but warmer to fit paper), a strong blue/navy that ties to our navy ink, a warm brown/crepe (the brand is "Blintz/crepe"), and one bold signature option. Recommend a default and say why. Also give the edge/slab colour around the board for each (a deeper shade of the dark square), and a last-move highlight colour that works on both squares. Be concrete, hex values only, compact table + short rationale.
