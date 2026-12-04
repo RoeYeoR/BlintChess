@@ -33,12 +33,12 @@ def message(email: str, link: str) -> EmailMessage:
     msg.set_content(f"Open this link to sign in to BlintChess (it works once, for 30 minutes):\n\n{link}\n\n"
                     "If you did not ask for it, ignore this email: nothing happens without the link.")
     href = html.escape(link, quote=True)
-    msg.add_alternative(f"""<!doctype html><html><body style="margin:0;padding:24px;background:#0D1424;font-family:Inter,Segoe UI,Arial,sans-serif;color:#F3F4F6">
-<div style="max-width:440px;margin:0 auto;background:#141F34;border:1px solid #26344F;border-radius:14px;padding:28px">
-<h1 style="margin:0 0 10px;font-size:22px;color:#F3F4F6">Sign in to BlintChess</h1>
-<p style="margin:0 0 22px;color:#C9CED7;font-size:15px;line-height:1.5">Tap the button to sign in. The link works once, for 30 minutes.</p>
-<a href="{href}" style="display:inline-block;background:#FFAC42;color:#0D1424;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px">Sign in</a>
-<p style="margin:24px 0 0;color:#929CAD;font-size:13px;line-height:1.5">If you did not ask for this, ignore this email: nothing happens without the link.</p>
+    msg.add_alternative(f"""<!doctype html><html><body style="margin:0;padding:24px;background:#F6F3EC;font-family:Inter,Segoe UI,Arial,sans-serif;color:#17253B">
+<div style="max-width:440px;margin:0 auto;background:#FFFFFF;border:1px solid #E2DCD0;border-radius:14px;padding:28px">
+<h1 style="margin:0 0 10px;font-size:22px;color:#17253B">Sign in to BlintChess</h1>
+<p style="margin:0 0 22px;color:#354358;font-size:15px;line-height:1.5">Tap the button to sign in. The link works once, for 30 minutes.</p>
+<a href="{href}" style="display:inline-block;background:#F5B642;color:#17253B;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px">Sign in</a>
+<p style="margin:24px 0 0;color:#566274;font-size:13px;line-height:1.5">If you did not ask for this, ignore this email: nothing happens without the link.</p>
 </div></body></html>""", subtype="html")
     return msg
 

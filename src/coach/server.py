@@ -1206,10 +1206,10 @@ def sign_in_email(req: EmailIn, request: Request, account: str = Depends(me)) ->
 
 _CONFIRM_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in to BlintChess</title>
-<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0D1424;color:#F3F4F6;
-font:15px/1.5 Inter,"Segoe UI",Arial,sans-serif}}main{{max-width:380px;margin:16px;background:#141F34;
-border:1px solid #26344F;border-radius:14px;padding:28px;text-align:center}}h1{{font-size:22px;margin:0 0 8px}}
-p{{color:#C9CED7;margin:0 0 20px}}button,a.b{{font:700 15px/1 inherit;background:#FFAC42;color:#0D1424;border:0;
+<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#F6F3EC;color:#17253B;
+font:15px/1.5 Inter,"Segoe UI",Arial,sans-serif}}main{{max-width:380px;margin:16px;background:#FFFFFF;
+border:1px solid #E2DCD0;border-radius:14px;padding:28px;text-align:center}}h1{{font-size:22px;margin:0 0 8px}}
+p{{color:#354358;margin:0 0 20px}}button,a.b{{font:700 15px/1 inherit;background:#F5B642;color:#17253B;border:0;
 border-radius:10px;padding:13px 24px;cursor:pointer;text-decoration:none;display:inline-block}}</style></head>
 <body><main><img src="/icons/logo.png" alt="" width="56" height="56">{body}</main></body></html>"""
 
