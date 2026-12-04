@@ -993,23 +993,11 @@ header { flex-shrink: 0; }
 .sk-all li.unseen { opacity: .55; }
 .why-chip.weak { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: color-mix(in srgb, var(--bad) 6%, #fff); }
 
-/* ---------- the crepe frame: a smooth blintz frame lies on top of the training board, our rook standing on each corner ----------
-   Two layers that scale and flip with the board. Underneath (::before), the board's slab: an edge strip in a deeper
-   shade of the board's own dark colour, running round the squares and on under the frame. On top (::after, above the
-   squares, below a held piece and the arrows), the frame (icons/crepe-frame.webp, the logo's crepe, made with GPT;
-   its corner discs made whole again so they lie over the board's corners): the thin rails lie across the strip, the
-   discs and their rooks cover the slab's corners, and no square or piece is covered. No shadows on the board.
-   Geometry, in board widths: 4% of strip shows on each side (room for the discs), and the slab runs 3% further under
-   the rails. The board keeps the box the layout gives it and is drawn at .70 of it, a little low (the rooks stand above
-   the top corners), so it all fits; the squares, the arrows and dragging all scale with it. */
-#flash > .pz-board, #puzzles > .pz-board { scale: .70; translate: 0 3.2%; overflow: visible; isolation: isolate; border: 0;
-  border-radius: 0; outline: 0; background: none; box-shadow: none;
-  --slab: color-mix(in srgb, var(--sq-d) 62%, #120A02); }
-#flash > .pz-board::before, #puzzles > .pz-board::before { content: ""; position: absolute; inset: -7%; z-index: -1;
-  pointer-events: none; background: linear-gradient(160deg, color-mix(in srgb, var(--slab) 85%, #fff), var(--slab) 45%); }
-#flash > .pz-board::after, #puzzles > .pz-board::after { content: ""; position: absolute; inset: -25.06% -18.36% -15.99% -18.58%;
-  z-index: 3; pointer-events: none; background: url("icons/crepe-frame.webp?v=whole-discs") center / 100% 100% no-repeat; }
-#flash > .pz-board.flipped::after, #puzzles > .pz-board.flipped::after { inset: -15.99% -18.58% -25.06% -18.36%; transform: rotate(180deg); }  /* the rooks stay upright */
+/* ---------- the training board: no frame for now (a navy enamel one is being designed), just the squares with
+   softly rounded corners, flat on the paper: no border and no shadow. The board fills the box the layout gives it,
+   so the squares, the arrows and dragging keep their sizes and the board stays on the page's centre line. ---------- */
+#flash > .pz-board, #puzzles > .pz-board { overflow: hidden; border: 0; outline: 0; background: none; box-shadow: none;
+  border-radius: clamp(8px, 1.8%, 14px); margin-top: 14px; }
 
 /* the board's tools (flip the board, the time limit) and leaving the session: icons, their names as tooltips */
 #flash .tool > span, #puzzles .tool > span, #runBar .tool > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -1028,8 +1016,8 @@ header { flex-shrink: 0; }
 @media (min-width: 1200px) {
   #flash:has(> .pz-board), #puzzles:has(> .pz-board) { --side: 300px; max-width: none;
     grid-template-columns: minmax(var(--side), 1fr) auto minmax(var(--side), 1fr); padding-inline: 24px; }
-  /* level with the frame's top rail: in the board's box, drawn at .70 and 3.2% low, the rail's top is 13.3% down */
-  #puzzles:has(> .pz-board) > .panel, #flash:has(> .pz-board) > .panel { align-self: start; margin-top: calc(var(--board-w, 480px) * .133); }
+  /* level with the board's top */
+  #puzzles:has(> .pz-board) > .panel, #flash:has(> .pz-board) > .panel { align-self: start; margin-top: 0; }
   #flash:has(> .pz-board) > :not(.pz-board):not(.panel), #puzzles:has(> .pz-board) > :not(.pz-board):not(.panel) { justify-self: center; text-align: center; }
 }
 /* inside the panel: the step icons and the buttons centred in it; the feedback text stays aligned to its start */
